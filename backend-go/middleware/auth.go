@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"net/http"
 	"strings"
 
 	"jump-rope-hist/utils"
@@ -16,7 +15,7 @@ func AuthRequired() gin.HandlerFunc {
 		// 1. Authorization 헤더에서 토큰 꺼내기
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "토큰이 없습니다"})
+			utils.Unauthorized(c, "토큰이 없습니다")
 			c.Abort() // 다음 핸들러로 안 넘어감
 			return
 		}
@@ -24,7 +23,7 @@ func AuthRequired() gin.HandlerFunc {
 		// 2. "Bearer {토큰}" 형식에서 토큰 부분만 추출
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || parts[0] != "Bearer" {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "잘못된 토큰 형식"})
+			utils.Unauthorized(c, "잘못된 토큰 형식")
 			c.Abort()
 			return
 		}
@@ -32,7 +31,7 @@ func AuthRequired() gin.HandlerFunc {
 		// 3. 토큰 파싱 & 검증
 		claims, err := utils.ParseToken(parts[1])
 		if err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "유효하지 않은 토큰"})
+			utils.Unauthorized(c, "유효하지 않은 토큰")
 			c.Abort()
 			return
 		}
@@ -51,7 +50,7 @@ func AdminRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, exists := c.Get("role")
 		if !exists || role != "admin" {
-			c.JSON(http.StatusForbidden, gin.H{"error": "관리자 권한이 필요합니다"})
+			utils.Forbidden(c, "관리자 권한이 필요합니다")
 			c.Abort()
 			return
 		}

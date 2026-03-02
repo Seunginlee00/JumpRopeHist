@@ -7,6 +7,7 @@ import (
 	"jump-rope-hist/config"
 	"jump-rope-hist/models"
 	"jump-rope-hist/routes"
+	"jump-rope-hist/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -22,12 +23,20 @@ func main() {
 	// 2. DB 연결
 	config.ConnectDatabase()
 
+	// 2.5 RSA 키쌍 생성 (서버 시작 시 1회)
+	utils.InitRSAKeys()
+
 	// 3. 테이블 자동 생성 (AutoMigrate)
 	// Java JPA의 ddl-auto=update 같은 역할!
 	config.DB.AutoMigrate(
-		&models.User{},
-		&models.ExerciseType{},
-		&models.Record{},
+		&models.Users{},
+		&models.Schools{},
+		&models.Parents{},
+		&models.Students{},
+		&models.StudentInfo{},
+		&models.JumpRopeType{},
+		&models.Lessons{},
+		&models.StudentLog{},
 	)
 	log.Println("✅ 테이블 마이그레이션 완료!")
 

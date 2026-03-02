@@ -1,7 +1,7 @@
 package routes
 
 import (
-	"jump-rope-hist/handlers"
+	"jump-rope-hist/auth/controller"
 	"jump-rope-hist/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -16,30 +16,16 @@ func SetupRoutes(r *gin.Engine) {
 	// ─── 인증 (토큰 필요 없음) ───
 	auth := api.Group("/auth")
 	{
-		auth.POST("/register", handlers.Register)
-		auth.POST("/login", handlers.Login)
+		auth.GET("/public-key", controller.GetPublicKey) // RSA 공개키 조회
+		auth.POST("/encrypt", controller.EncryptText)    // 테스트용: 평문 암호화
+		auth.POST("/register", controller.Register)
+		auth.POST("/login", controller.Login)
 	}
 
-	// ─── 관리자 전용 (JWT + admin 역할 필요) ───
-	admin := api.Group("/admin")
-	admin.Use(middleware.AuthRequired(), middleware.AdminRequired())
+	// ─── 인증 필요한 API (JWT 필요) ───
+	v1 := api.Group("/v1")
+	v1.Use(middleware.AuthRequired())
 	{
-		admin.GET("/exercise-types", handlers.GetExerciseTypes)
-		admin.POST("/exercise-types", handlers.CreateExerciseType)
-		admin.PUT("/exercise-types/:id", handlers.UpdateExerciseType)
-		admin.DELETE("/exercise-types/:id", handlers.DeleteExerciseType)
-
-		admin.GET("/users", handlers.GetAdminUsers)
-		admin.GET("/records", handlers.GetAdminRecords)
-	}
-
-	// ─── 유저 전용 (JWT 필요) ───
-	user := api.Group("/user")
-	user.Use(middleware.AuthRequired())
-	{
-		user.GET("/exercise-types", handlers.GetUserExerciseTypes)
-		user.POST("/records", handlers.CreateRecord)
-		user.GET("/records", handlers.GetRecords)
-		user.GET("/records/:date", handlers.GetRecordsByDate)
+		// TODO: 새 모델에 맞는 라우트 추가
 	}
 }
