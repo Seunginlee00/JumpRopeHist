@@ -49,7 +49,7 @@ func AuthRequired() gin.HandlerFunc {
 func AdminRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		role, exists := c.Get("role")
-		if !exists || role != "admin" {
+		if !exists || role != "ADMIN" {
 			utils.Forbidden(c, "관리자 권한이 필요합니다")
 			c.Abort()
 			return

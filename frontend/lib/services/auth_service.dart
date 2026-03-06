@@ -69,4 +69,35 @@ class AuthService {
       return false;
     }
   }
+
+  // 4. Register
+  Future<bool> register({
+    required String loginId,
+    required String name,
+    required String userRole,
+    required String plainPassword,
+  }) async {
+    try {
+      final publicKey = await getPublicKey();
+      if (publicKey == null) return false;
+
+      final encryptedPassword = encryptPassword(plainPassword, publicKey);
+
+      final response = await http.post(
+        Uri.parse('$baseUrl/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'loginId': loginId,
+          'name': name,
+          'userRole': userRole,
+          'password': encryptedPassword,
+        }),
+      );
+
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      print('Register error: $e');
+      return false;
+    }
+  }
 }

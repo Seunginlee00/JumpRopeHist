@@ -9,6 +9,9 @@ import (
 	"jump-rope-hist/routes"
 	"jump-rope-hist/utils"
 
+	"net/http"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -42,6 +45,27 @@ func main() {
 
 	// 4. Gin 엔진 생성
 	r := gin.Default()
+
+	// CORS 설정
+	allowedOrigins := []string{
+		"http://localhost",
+	}
+	r.Use(func(c *gin.Context) {
+		origin := c.Request.Header.Get("Origin")
+		for _, allowed := range allowedOrigins {
+			if strings.HasPrefix(origin, allowed) {
+				c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
+				break
+			}
+		}
+		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	})
 
 	// 5. 헬스체크 (서버 살아있나 확인용)
 	r.GET("/health", func(c *gin.Context) {
