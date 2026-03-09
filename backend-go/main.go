@@ -40,6 +40,7 @@ func main() {
 		&models.JumpRopeType{},
 		&models.Lessons{},
 		&models.StudentLog{},
+		&models.Classes{},
 	)
 	log.Println("✅ 테이블 마이그레이션 완료!")
 

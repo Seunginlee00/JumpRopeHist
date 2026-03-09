@@ -2,6 +2,7 @@ package routes
 
 import (
 	authController "jump-rope-hist/auth/controller"
+	classController "jump-rope-hist/class/controller"
 	jumpRopeTypeController "jump-rope-hist/jump_rope_type/controller"
 	"jump-rope-hist/middleware"
 	schoolController "jump-rope-hist/school/controller"
@@ -50,6 +51,16 @@ func SetupRoutes(r *gin.Engine) {
 			students.GET("/:id", studentController.GetByID)
 			students.PUT("/:id", studentController.Update)
 			students.DELETE("/:id", studentController.Delete)
+		}
+
+		// 반 (로그인한 사용자 - 자기가 만든 반만 관리)
+		classes := v1.Group("/classes")
+		{
+			classes.POST("", classController.Create)
+			classes.GET("", classController.GetAll)
+			classes.GET("/:id", classController.GetByID)
+			classes.PUT("/:id", classController.Update)
+			classes.DELETE("/:id", classController.Delete)
 		}
 
 		// 줄넘기 종목 (관리자 전용)
