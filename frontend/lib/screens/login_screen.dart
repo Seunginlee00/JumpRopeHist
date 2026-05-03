@@ -41,11 +41,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     if (success) {
-      // Show success dialog or navigate to home
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('로그인 성공! JWT가 저장되었습니다.')),
-        );
+        Navigator.of(context).pushReplacementNamed('/classes');
       }
     } else {
       setState(() {
