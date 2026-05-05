@@ -13,12 +13,18 @@ class _ClassMainScreenState extends State<ClassMainScreen> {
   int _currentIndex = 0;
 
   String get _className {
+    final className = widget.classData['class_name'] as String?;
+    if (className != null && className.isNotEmpty) {
+      return className;
+    }
+
     final grade = widget.classData['grade'] ?? 0;
-    final classNum = widget.classData['class'] ?? 0;
-    return '$grade학년 $classNum반';
+    return '$grade학년 반';
   }
 
   int get _studentCount => widget.classData['studentCount'] ?? 0;
+
+  String get _schoolName => widget.classData['school_name'] ?? '학교 미지정';
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +111,14 @@ class _ClassMainScreenState extends State<ClassMainScreen> {
                           '학생 $_studentCount명',
                           style: TextStyle(
                             fontSize: 15,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _schoolName,
+                          style: TextStyle(
+                            fontSize: 14,
                             color: Colors.grey[600],
                           ),
                         ),
