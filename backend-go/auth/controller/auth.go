@@ -31,9 +31,8 @@ type RegisterRequest struct {
 
 // ChangePasswordRequest 비밀번호 변경 요청 바디
 type ChangePasswordRequest struct {
-	LoginID         string `json:"loginId" binding:"required"`
-	CurrentPassword string `json:"currentPassword" binding:"required"`
-	NewPassword     string `json:"newPassword" binding:"required"`
+	LoginID     string `json:"loginId" binding:"required"`
+	NewPassword string `json:"newPassword" binding:"required"`
 }
 
 // LoginResponse 로그인 응답
@@ -189,7 +188,7 @@ func Login(c *gin.Context) {
 	})
 }
 
-// ChangePassword 현재 비밀번호 확인 후 새 비밀번호로 변경
+// ChangePassword 로그인 ID 확인 후 새 비밀번호로 변경
 // POST /api/auth/change-password
 func ChangePassword(c *gin.Context) {
 	var req ChangePasswordRequest
@@ -201,20 +200,7 @@ func ChangePassword(c *gin.Context) {
 	var user models.Users
 	result := config.DB.Where("login_id = ?", req.LoginID).First(&user)
 	if result.Error != nil {
-		utils.Unauthorized(c, "로그인 ID 또는 현재 비밀번호가 틀렸습니다")
-		return
-	}
-
-	currentPassword, err := utils.DecryptRSA(req.CurrentPassword)
-	if err != nil {
-		log.Println("⚠️ 현재 비밀번호 RSA 복호화 실패:", err)
-		utils.BadRequest(c, "현재 비밀번호 복호화 실패")
-		return
-	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(currentPassword))
-	if err != nil {
-		utils.Unauthorized(c, "로그인 ID 또는 현재 비밀번호가 틀렸습니다")
+		utils.NotFound(c, "존재하지 않는 로그인 ID입니다")
 		return
 	}
 

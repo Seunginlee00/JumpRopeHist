@@ -5,7 +5,6 @@ import 'package:pointycastle/asymmetric/api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
-  // Use 10.0.2.2 for Android emulator, or localhost for iOS simulator / Chrome
   final String baseUrl = 'http://127.0.0.1:1010/api/auth';
 
   // 1. Get RSA Public Key from backend
@@ -27,10 +26,10 @@ class AuthService {
   String encryptPassword(String plainPassword, String publicKeyPEM) {
     final parser = encrypt.RSAKeyParser();
     final RSAPublicKey rsaPublicKey = parser.parse(publicKeyPEM) as RSAPublicKey;
-    
+
     final encrypter = encrypt.Encrypter(encrypt.RSA(publicKey: rsaPublicKey));
     final encrypted = encrypter.encrypt(plainPassword);
-    
+
     return encrypted.base64;
   }
 
@@ -57,8 +56,7 @@ class AuthService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final token = data['data']['token'];
-        
-        // Save token to local storage
+
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('jwt_token', token);
         return true;
@@ -132,7 +130,6 @@ class AuthService {
 
   Future<AuthResult> changePassword({
     required String loginId,
-    required String currentPassword,
     required String newPassword,
   }) async {
     try {
@@ -144,8 +141,6 @@ class AuthService {
         );
       }
 
-      final encryptedCurrentPassword =
-          encryptPassword(currentPassword, publicKey);
       final encryptedNewPassword = encryptPassword(newPassword, publicKey);
 
       final response = await http.post(
@@ -153,7 +148,6 @@ class AuthService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'loginId': loginId,
-          'currentPassword': encryptedCurrentPassword,
           'newPassword': encryptedNewPassword,
         }),
       );

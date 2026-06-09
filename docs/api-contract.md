@@ -16,16 +16,15 @@
 | GET | `/api/auth/public-key` | RSA 공개키 조회 | 없음 |
 | POST | `/api/auth/register` | 회원가입 | 없음 |
 | POST | `/api/auth/login` | 로그인 | 없음 |
-| POST | `/api/auth/change-password` | 현재 비밀번호 확인 후 비밀번호 변경 | 없음 |
+| POST | `/api/auth/change-password` | 로그인 ID 확인 후 비밀번호 변경 | 없음 |
 
 로그인/회원가입 응답은 JWT 토큰과 사용자 정보를 포함합니다.
 
-비밀번호 변경 요청은 현재 비밀번호와 새 비밀번호를 모두 RSA 공개키로 암호화해서 전송합니다.
+비밀번호 변경 요청은 로그인 ID와 RSA 공개키로 암호화한 새 비밀번호를 전송합니다.
 
 ```json
 {
   "loginId": "user1",
-  "currentPassword": "encrypted-current-password",
   "newPassword": "encrypted-new-password"
 }
 ```

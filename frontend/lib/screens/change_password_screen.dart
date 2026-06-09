@@ -15,8 +15,6 @@ class ChangePasswordScreen extends StatefulWidget {
 
 class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   late final TextEditingController _idController;
-  final TextEditingController _currentPasswordController =
-      TextEditingController();
   final TextEditingController _newPasswordController = TextEditingController();
   final TextEditingController _confirmPasswordController =
       TextEditingController();
@@ -40,14 +38,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     });
 
     final loginId = _idController.text.trim();
-    final currentPassword = _currentPasswordController.text;
     final newPassword = _newPasswordController.text;
     final confirmPassword = _confirmPasswordController.text;
 
-    if (loginId.isEmpty ||
-        currentPassword.isEmpty ||
-        newPassword.isEmpty ||
-        confirmPassword.isEmpty) {
+    if (loginId.isEmpty || newPassword.isEmpty || confirmPassword.isEmpty) {
       setState(() {
         _message = '모든 항목을 입력해주세요.';
         _isLoading = false;
@@ -65,7 +59,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
     final result = await _authService.changePassword(
       loginId: loginId,
-      currentPassword: currentPassword,
       newPassword: newPassword,
     );
 
@@ -110,16 +103,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   labelText: '아이디',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.person),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _currentPasswordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '현재 비밀번호',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.lock),
                 ),
               ),
               const SizedBox(height: 16),
@@ -178,7 +161,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   @override
   void dispose() {
     _idController.dispose();
-    _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
