@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import 'change_password_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -115,6 +116,19 @@ class _LoginScreenState extends State<LoginScreen> {
                   );
                 },
                 child: const Text('계정이 없으신가요? 회원가입'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ChangePasswordScreen(
+                        initialLoginId: _idController.text.trim(),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('비밀번호를 변경하시겠습니까?'),
               ),
             ],
           ),

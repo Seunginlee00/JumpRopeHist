@@ -24,6 +24,7 @@ func SetupRoutes(r *gin.Engine) {
 		auth.POST("/encrypt", authController.EncryptText)    // 테스트용: 평문 암호화
 		auth.POST("/register", authController.Register)
 		auth.POST("/login", authController.Login)
+		auth.POST("/change-password", authController.ChangePassword)
 	}
 
 	// ─── 인증 필요한 API (JWT 필요) ───

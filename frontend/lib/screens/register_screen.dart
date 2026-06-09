@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import 'change_password_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -17,6 +18,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   bool _isLoading = false;
   String _errorMessage = '';
+  bool _showPasswordHelp = false;
   String _selectedRole = 'USER';
 
   final Map<String, String> _roleLabels = {
@@ -29,6 +31,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = '';
+      _showPasswordHelp = false;
     });
 
     final loginId = _idController.text;
@@ -52,7 +55,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    final success = await _authService.register(
+    final result = await _authService.register(
       loginId: loginId,
       name: name,
       userRole: _selectedRole,
@@ -63,7 +66,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _isLoading = false;
     });
 
-    if (success) {
+    if (result.success) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('회원가입 성공! 로그인해주세요.')),
@@ -72,7 +75,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
     } else {
       setState(() {
-        _errorMessage = '회원가입에 실패했습니다. 다시 시도해주세요.';
+        _errorMessage = result.isConflict
+            ? '이미 있는 아이디입니다.'
+            : result.message;
+        _showPasswordHelp = result.isConflict;
       });
     }
   }
@@ -163,6 +169,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   style: const TextStyle(color: Colors.red),
                   textAlign: TextAlign.center,
                 ),
+              if (_showPasswordHelp) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ChangePasswordScreen(
+                          initialLoginId: _idController.text.trim(),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('이미 있는 아이디입니다. 비밀번호를 변경하시겠습니까?'),
+                ),
+              ],
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _isLoading ? null : _handleRegister,
