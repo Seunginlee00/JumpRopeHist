@@ -30,6 +30,8 @@ func SetupRoutes(r *gin.Engine) {
 		v1.GET("/school-search", schoolController.Search)
 		v1.GET("/my-schools", schoolController.GetMySchools)
 		v1.POST("/my-schools", schoolController.AddMySchool)
+		v1.GET("/settings/school-levels", schoolController.GetSchoolLevelSettings)
+		v1.PUT("/settings/school-levels", schoolController.UpdateSchoolLevelSettings)
 
 		schools := v1.Group("/schools")
 		{

@@ -5,6 +5,7 @@ type StudentInfo struct {
 	IDX uint `json:"idx" gorm:"primaryKey;column:idx"`
 	BaseModel
 	StudentID       uint   `json:"student_id" gorm:"not null;index"` // 학생 FK (논리적)
+	ClassID         *uint  `json:"class_id" gorm:"index"`            // 반 FK (논리적, nullable)
 	EnrollmentOrder int    `json:"enrollment_order" gorm:"not null"` // 등록 순서
 	Year            string `json:"year" gorm:"not null"`             // 연도
 	Semester        string `json:"semester" gorm:"not null"`         // 학기

@@ -71,12 +71,16 @@ DB 문서에는 `Lessons`가 유사한 역할을 합니다.
 ```json
 {
   "school_id": 1,
-  "class_name": "3학년 2반",
+  "class_name": "방과후 줄넘기반",
   "grade": 3,
   "year": "2026",
   "semester": "1"
 }
 ```
+
+`class_name`은 선택값입니다. 값을 보내면 그대로 저장하고, 생략하거나 빈 문자열을 보내면 서버가
+`학교명 3학년 A반` 형식으로 자동 생성합니다. 같은 사용자·학교·학년에서 이미 자동 생성된 이름이
+있으면 A, B, C 순서로 다음 사용 가능한 알파벳을 사용하며, Z 다음은 AA, AB 순서입니다.
 
 권장 반 응답:
 
@@ -94,6 +98,47 @@ DB 문서에는 `Lessons`가 유사한 역할을 합니다.
 ```
 
 현재 백엔드가 `school_name`을 반환하지 않으면 프론트에서 학교 목록과 `school_id`를 매칭합니다.
+
+## 학생과 보호자
+
+학생의 개인 정보, 학기별 반 소속, 보호자 관계를 분리해 저장합니다.
+
+- `Students`: 이름, 성별, 학생 연락처처럼 반이 바뀌어도 유지되는 개인 정보
+- `StudentInfo`: `student_id`, `class_id`, 학생 번호와 학년도·학기·학년 스냅샷을 가진 반 소속 이력
+- `Parents`: 보호자 이름과 연락처
+- `StudentParents`: 학생과 보호자를 연결하며 관계와 대표 보호자 여부를 저장
+
+| Method | Path | 목적 | 인증 |
+|---|---|---|---|
+| GET | `/api/v1/students?class_id={id}` | 내 반의 학생 목록 조회 | 필요 |
+| POST | `/api/v1/students` | 학생 한 명 등록 | 필요 |
+| POST | `/api/v1/students/upload-excel` | 선택한 반에 CSV/XLSX 대량 등록 | 필요 |
+| GET | `/api/v1/students/template` | XLSX 등록 양식 다운로드 | 필요 |
+
+학생 등록 요청 예시:
+
+```json
+{
+  "class_id": 1,
+  "name": "홍길동",
+  "gender": "남",
+  "student_no": 1,
+  "student_phone": "010-0000-0000",
+  "parent_name": "홍보호자",
+  "parent_phone": "010-1234-5678",
+  "parent_relationship": "부"
+}
+```
+
+대량 등록 양식의 열 순서는 `이름, 성별, 학생번호, 학생연락처, 보호자이름, 보호자연락처, 관계`입니다.
+학년·학기·반은 양식에 적지 않고, 현재 선택한 반의 정보로 자동 저장합니다.
+
+## 학교급 표시 설정
+
+| Method | Path | 목적 | 인증 |
+|---|---|---|---|
+| GET | `/api/v1/settings/school-levels` | 현재 표시 학교급 조회 | 필요 |
+| PUT | `/api/v1/settings/school-levels` | 초등학교·중학교·고등학교 표시 범위 저장 | 필요 |
 
 ## 관리자 기능
 

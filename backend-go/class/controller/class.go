@@ -1,17 +1,19 @@
 package controller
 
 import (
+	"fmt"
 	"jump-rope-hist/config"
 	"jump-rope-hist/models"
 	"jump-rope-hist/utils"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
 type CreateRequest struct {
 	SchoolID  uint   `json:"school_id" binding:"required"`
-	ClassName string `json:"class_name" binding:"required"`
+	ClassName string `json:"class_name"`
 	Grade     int    `json:"grade" binding:"required"`
 	Year      string `json:"year" binding:"required"`
 	Semester  string `json:"semester" binding:"required"`
@@ -35,7 +37,7 @@ func Create(c *gin.Context) {
 
 	var req CreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		utils.BadRequest(c, "school_id, class_name, grade, year, and semester are required.")
+		utils.BadRequest(c, "school_id, grade, year, and semester are required.")
 		return
 	}
 
@@ -49,8 +51,17 @@ func Create(c *gin.Context) {
 		return
 	}
 
+	className := strings.TrimSpace(req.ClassName)
+	if className == "" {
+		className, err = nextAutomaticClassName(userID, req.SchoolID, req.Grade)
+		if err != nil {
+			utils.InternalError(c, "Failed to generate class name.")
+			return
+		}
+	}
+
 	class := models.Classes{
-		UserID: userID, SchoolID: req.SchoolID, ClassName: req.ClassName,
+		UserID: userID, SchoolID: req.SchoolID, ClassName: className,
 		Grade: req.Grade, Year: req.Year, Semester: req.Semester,
 	}
 	if err := config.DB.Create(&class).Error; err != nil {
@@ -59,6 +70,46 @@ func Create(c *gin.Context) {
 	}
 
 	utils.Created(c, "Class created.", class)
+}
+
+// nextAutomaticClassName finds the first unused alphabetic class label for a school and grade.
+func nextAutomaticClassName(userID, schoolID uint, grade int) (string, error) {
+	var school models.Schools
+	if err := config.DB.First(&school, schoolID).Error; err != nil {
+		return "", err
+	}
+
+	prefix := fmt.Sprintf("%s %d학년 ", school.Name, grade)
+	var existingNames []string
+	if err := config.DB.Model(&models.Classes{}).
+		Where("user_id = ? AND school_id = ? AND grade = ?", userID, schoolID, grade).
+		Pluck("class_name", &existingNames).Error; err != nil {
+		return "", err
+	}
+
+	usedNames := make(map[string]struct{}, len(existingNames))
+	for _, name := range existingNames {
+		usedNames[name] = struct{}{}
+	}
+
+	for index := 0; ; index++ {
+		candidate := fmt.Sprintf("%s%s반", prefix, alphabeticClassLabel(index))
+		if _, exists := usedNames[candidate]; !exists {
+			return candidate, nil
+		}
+	}
+}
+
+// alphabeticClassLabel returns A through Z, then AA, AB, and so on.
+func alphabeticClassLabel(index int) string {
+	index++
+	var label []byte
+	for index > 0 {
+		index--
+		label = append([]byte{byte('A' + index%26)}, label...)
+		index /= 26
+	}
+	return string(label)
 }
 
 func GetAll(c *gin.Context) {

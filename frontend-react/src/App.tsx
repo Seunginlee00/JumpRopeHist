@@ -30,11 +30,17 @@ import {
   addMySchool,
   changePassword,
   createClass,
+  createStudent,
+  downloadStudentTemplate,
   getClasses,
   getMySchools,
+  getSchoolLevelSettings,
   getSchools,
+  getStudents,
   login,
   register,
+  uploadStudents,
+  updateSchoolLevelSettings,
 } from './lib/api'
 import {
   clearSession,
@@ -42,7 +48,7 @@ import {
   saveSession,
   type AuthSession,
 } from './lib/session'
-import type { ClassRoom, SchoolInfo } from './types'
+import type { ClassRoom, SchoolInfo, Student } from './types'
 import './App.css'
 
 type AuthMode = 'login' | 'register' | 'password'
@@ -579,6 +585,7 @@ function ClassDashboard({
   const [search, setSearch] = useState('')
   const [schoolModal, setSchoolModal] = useState(false)
   const [classModal, setClassModal] = useState(false)
+  const [schoolLevelModal, setSchoolLevelModal] = useState(false)
   const navigate = useNavigate()
 
   const loadData = useCallback(async () => {
@@ -652,6 +659,7 @@ function ClassDashboard({
             >
               <Plus aria-hidden="true" /> 반 추가
             </button>
+            <button className="secondary-button" onClick={() => setSchoolLevelModal(true)} type="button">학교급 설정</button>
           </div>
         </div>
 
@@ -804,6 +812,7 @@ function ClassDashboard({
           schools={schools}
         />
       )}
+      {schoolLevelModal && <SchoolLevelSettingsModal onClose={() => setSchoolLevelModal(false)} onSaved={() => { setSchoolLevelModal(false); void loadData() }} />}
     </AppShell>
   )
 }
@@ -922,6 +931,28 @@ function SchoolModal({
   )
 }
 
+function SchoolLevelSettingsModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [levels, setLevels] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const allLevels = ['초등학교', '중학교', '고등학교']
+
+  useEffect(() => {
+    void getSchoolLevelSettings().then(setLevels).catch((loadError: unknown) => setError(messageFromError(loadError, '학교급 설정을 불러오지 못했습니다.'))).finally(() => setLoading(false))
+  }, [])
+
+  const toggle = (level: string) => setLevels((current) => current.includes(level) ? current.filter((item) => item !== level) : [...current, level])
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (levels.length === 0) { setError('표시할 학교급을 하나 이상 선택해주세요.'); return }
+    setSaving(true); setError('')
+    try { await updateSchoolLevelSettings(levels); onSaved() } catch (saveError) { setError(messageFromError(saveError, '학교급 설정 저장에 실패했습니다.')) } finally { setSaving(false) }
+  }
+
+  return <Modal onClose={onClose} title="학교급 설정"><form className="modal-form" onSubmit={save}><p className="modal-description">선택한 학교급만 학교 목록과 내 학교 목록에 표시합니다.</p>{loading ? <LoadingState /> : allLevels.map((level) => <label className="setting-check" key={level}><input checked={levels.includes(level)} onChange={() => toggle(level)} type="checkbox" />{level}</label>)}{error && <Feedback message={error} />}<ModalActions loading={saving} onClose={onClose} submitLabel="저장" /></form></Modal>
+}
+
 function ClassModal({
   schools,
   initialSchoolId,
@@ -935,7 +966,7 @@ function ClassModal({
 }) {
   const [schoolId, setSchoolId] = useState(initialSchoolId ?? schools[0]?.id)
   const [grade, setGrade] = useState('1')
-  const [classNumber, setClassNumber] = useState('1')
+  const [className, setClassName] = useState('')
   const [year, setYear] = useState(String(new Date().getFullYear()))
   const [semester, setSemester] = useState('1')
   const [loading, setLoading] = useState(false)
@@ -952,8 +983,8 @@ function ClassModal({
       setError('학년을 확인해주세요.')
       return
     }
-    if (!classNumber.trim() || !year.trim()) {
-      setError('반과 학년도를 입력해주세요.')
+    if (!year.trim()) {
+      setError('학년도를 입력해주세요.')
       return
     }
     setLoading(true)
@@ -962,7 +993,7 @@ function ClassModal({
       onCreated(
         await createClass({
           schoolId,
-          className: `${grade}학년 ${classNumber.trim()}반`,
+          className: className.trim() || undefined,
           grade: gradeNumber,
           year: year.trim(),
           semester,
@@ -991,23 +1022,14 @@ function ClassModal({
             ))}
           </select>
         </label>
-        <div className="form-grid">
-          <Field
-            label="학년"
-            min="1"
-            name="grade"
-            onChange={setGrade}
-            type="number"
-            value={grade}
-          />
-          <Field
-            label="반"
-            name="classNumber"
-            onChange={setClassNumber}
-            placeholder="예: 2"
-            value={classNumber}
-          />
-        </div>
+        <Field
+          label="학년"
+          min="1"
+          name="grade"
+          onChange={setGrade}
+          type="number"
+          value={grade}
+        />
         <div className="form-grid">
           <Field
             label="학년도"
@@ -1026,8 +1048,19 @@ function ClassModal({
             </select>
           </label>
         </div>
+        <Field
+          label="반 이름 (선택)"
+          name="className"
+          onChange={setClassName}
+          placeholder="예: 방과후 줄넘기반"
+          value={className}
+        />
         <div className="generated-name">
-          생성될 반 이름 <strong>{grade}학년 {classNumber || '-'}반</strong>
+          {className.trim() ? (
+            <>저장될 반 이름 <strong>{className.trim()}</strong></>
+          ) : (
+            <>반 이름을 비우면 <strong>{schools.find((school) => school.id === schoolId)?.name ?? '선택한 학교'} {grade || '-'}학년 A반</strong> 형식으로 다음 알파벳 반이 자동 생성됩니다.</>
+          )}
         </div>
         {error && <Feedback message={error} />}
         <ModalActions loading={loading} onClose={onClose} submitLabel="반 추가" />
@@ -1051,28 +1084,45 @@ function ClassWorkspace({
     | undefined
   const classRoom = state?.classRoom
   const school = state?.school
+  const [students, setStudents] = useState<Student[]>([])
+  const [loadingStudents, setLoadingStudents] = useState(true)
+  const [studentError, setStudentError] = useState('')
+  const [studentModal, setStudentModal] = useState(false)
+
+  const loadStudents = useCallback(async () => {
+    if (!classRoom) return
+    setLoadingStudents(true)
+    setStudentError('')
+    try {
+      setStudents(await getStudents(classRoom.id))
+    } catch (error) {
+      setStudentError(messageFromError(error, '학생 목록을 불러오지 못했습니다.'))
+    } finally {
+      setLoadingStudents(false)
+    }
+  }, [classRoom])
+
+  useEffect(() => {
+    void loadStudents()
+  }, [loadStudents])
 
   if (!classRoom || String(classRoom.id) !== classId) {
     return <Navigate to="/classes" replace />
   }
 
-  const menuItems = [
-    {
-      title: '학생 목록',
-      description: '반 학생을 등록하고 관리합니다.',
-      icon: Users,
-    },
-    {
-      title: '기록 입력',
-      description: '학생별 줄넘기 수행 횟수를 입력합니다.',
-      icon: ClipboardList,
-    },
-    {
-      title: '통계',
-      description: '학생과 반의 기록 변화를 확인합니다.',
-      icon: BarChart3,
-    },
-  ]
+  const handleUpload = async (file?: File) => {
+    if (!file) return
+    setLoadingStudents(true)
+    setStudentError('')
+    try {
+      const added = await uploadStudents(classRoom.id, file)
+      setStudents((current) => [...current, ...added])
+    } catch (error) {
+      setStudentError(messageFromError(error, '학생 파일 등록에 실패했습니다.'))
+    } finally {
+      setLoadingStudents(false)
+    }
+  }
 
   return (
     <AppShell session={session} onLogout={onLogout}>
@@ -1097,28 +1147,90 @@ function ClassWorkspace({
             </p>
           </div>
         </div>
-        <section className="workspace-grid">
-          {menuItems.map((item) => {
-            const Icon = item.icon
-            return (
-            <button className="workspace-action" key={item.title} type="button">
-              <div><Icon aria-hidden="true" /></div>
-              <span>
-                <strong>{item.title}</strong>
-                <small>{item.description}</small>
-              </span>
-              <ChevronRight aria-hidden="true" />
-            </button>
-            )
-          })}
+        <section className="student-section">
+          <div className="student-section-heading">
+            <div>
+              <p className="eyebrow">학생 관리</p>
+              <h2>학생 목록</h2>
+            </div>
+            <div className="student-actions">
+              <button className="secondary-button" onClick={() => { void downloadStudentTemplate().catch((error) => setStudentError(messageFromError(error, '양식 파일을 내려받지 못했습니다.'))) }} type="button">양식 다운로드</button>
+              <label className="secondary-button file-button">CSV/엑셀 등록<input accept=".csv,.xlsx" onChange={(event) => { void handleUpload(event.target.files?.[0]); event.currentTarget.value = '' }} type="file" /></label>
+              <button className="primary-button" onClick={() => setStudentModal(true)} type="button"><Plus aria-hidden="true" /> 학생 추가</button>
+            </div>
+          </div>
+          <p className="student-help">양식 파일은 이름, 성별, 학생번호, 학생연락처, 보호자 이름·연락처·관계를 열 순서대로 작성해주세요.</p>
+          {studentError && <Feedback message={studentError} />}
+          {loadingStudents ? <LoadingState /> : students.length === 0 ? (
+            <EmptyState description="학생을 한 명씩 추가하거나 CSV·엑셀 양식으로 한 번에 등록할 수 있습니다." icon={<Users aria-hidden="true" />} title="등록된 학생이 없습니다" />
+          ) : (
+            <div className="student-list">
+              {students.map((student) => <article className="student-row" key={student.id}><strong>{student.studentNo ? `${student.studentNo}번 ` : ''}{student.name}</strong><span>{[student.gender, student.studentPhone].filter(Boolean).join(' · ') || '학생 연락처 없음'}</span><small>{student.parentName ? `${student.parentRelationship || '보호자'} ${student.parentName} · ${student.parentPhone}` : '보호자 정보 없음'}</small></article>)}
+            </div>
+          )}
         </section>
-        <EmptyState
-          description="학생과 기록 기능은 다음 이전 단계에서 이 반에 연결됩니다."
-          icon={<ClipboardList aria-hidden="true" />}
-          title="아직 등록된 기록이 없습니다"
-        />
+        {studentModal && <StudentModal classId={classRoom.id} onClose={() => setStudentModal(false)} onCreated={(student) => { setStudents((current) => [...current, student]); setStudentModal(false) }} />}
       </main>
     </AppShell>
+  )
+}
+
+function StudentModal({
+  classId,
+  onClose,
+  onCreated,
+}: {
+  classId: number
+  onClose: () => void
+  onCreated: (student: Student) => void
+}) {
+  const [name, setName] = useState('')
+  const [gender, setGender] = useState('')
+  const [studentNo, setStudentNo] = useState('')
+  const [studentPhone, setStudentPhone] = useState('')
+  const [parentName, setParentName] = useState('')
+  const [parentPhone, setParentPhone] = useState('')
+  const [relationship, setRelationship] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!name.trim()) {
+      setError('학생 이름을 입력해주세요.')
+      return
+    }
+    if ((parentName.trim() && !parentPhone.trim()) || (!parentName.trim() && parentPhone.trim())) {
+      setError('보호자 이름과 연락처를 함께 입력해주세요.')
+      return
+    }
+    const parsedNo = studentNo.trim() ? Number(studentNo) : undefined
+    if (parsedNo !== undefined && (!Number.isInteger(parsedNo) || parsedNo < 1)) {
+      setError('학생 번호를 확인해주세요.')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      onCreated(await createStudent({ classId, name: name.trim(), gender, studentNo: parsedNo, studentPhone: studentPhone.trim(), parentName: parentName.trim(), parentPhone: parentPhone.trim(), parentRelationship: relationship.trim() }))
+    } catch (submitError) {
+      setError(messageFromError(submitError, '학생 등록에 실패했습니다.'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} title="학생 추가">
+      <form className="modal-form" onSubmit={handleSubmit}>
+        <div className="form-grid"><Field autoFocus label="학생 이름" name="studentName" onChange={setName} value={name} /><label className="field"><span>성별 (선택)</span><select onChange={(event) => setGender(event.target.value)} value={gender}><option value="">선택 안 함</option><option value="남">남</option><option value="여">여</option></select></label></div>
+        <div className="form-grid"><Field label="학생 번호 (선택)" min="1" name="studentNo" onChange={setStudentNo} type="number" value={studentNo} /><Field label="학생 연락처 (선택)" name="studentPhone" onChange={setStudentPhone} placeholder="010-0000-0000" value={studentPhone} /></div>
+        <div className="form-grid"><Field label="보호자 이름 (선택)" name="parentName" onChange={setParentName} value={parentName} /><Field label="보호자 연락처 (선택)" name="parentPhone" onChange={setParentPhone} placeholder="010-0000-0000" value={parentPhone} /></div>
+        <Field label="학생과의 관계 (선택)" name="relationship" onChange={setRelationship} placeholder="예: 부, 모, 보호자" value={relationship} />
+        {error && <Feedback message={error} />}
+        <ModalActions loading={loading} onClose={onClose} submitLabel="학생 등록" />
+      </form>
+    </Modal>
   )
 }
 

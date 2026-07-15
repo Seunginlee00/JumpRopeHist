@@ -36,6 +36,7 @@ func main() {
 		&models.Schools{},
 		&models.Parents{},
 		&models.Students{},
+		&models.StudentParents{},
 		&models.StudentInfo{},
 		&models.JumpRopeType{},
 		&models.Lessons{},

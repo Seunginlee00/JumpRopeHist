@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"encoding/csv"
 	"fmt"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"jump-rope-hist/config"
 	"jump-rope-hist/models"
@@ -15,14 +18,14 @@ import (
 
 // CreateRequest 학생 생성 요청
 type CreateRequest struct {
-	Name            string `json:"name" binding:"required"`
-	ParentID        *uint  `json:"parentId"`
-	Year            string `json:"year" binding:"required"`
-	Semester        string `json:"semester" binding:"required"`
-	Grade           int    `json:"grade" binding:"required"`
-	Class           int    `json:"class" binding:"required"`
-	StudentNo       *int   `json:"studentNo"`
-	EnrollmentOrder int    `json:"enrollmentOrder" binding:"required"`
+	ClassID            uint   `json:"class_id" binding:"required"`
+	Name               string `json:"name" binding:"required"`
+	Gender             string `json:"gender"`
+	StudentPhone       string `json:"student_phone"`
+	StudentNo          *int   `json:"student_no"`
+	ParentName         string `json:"parent_name"`
+	ParentPhone        string `json:"parent_phone"`
+	ParentRelationship string `json:"parent_relationship"`
 }
 
 // UpdateRequest 학생 수정 요청
@@ -39,39 +42,35 @@ func Create(c *gin.Context) {
 		utils.BadRequest(c, "입력값이 올바르지 않습니다")
 		return
 	}
+	class, err := ownedClassFromRequest(c, req.ClassID)
+	if err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
 
-	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		student := models.Students{
-			Name:     req.Name,
-			ParentID: req.ParentID,
-		}
-		if err := tx.Create(&student).Error; err != nil {
-			return err
-		}
-
-		studentInfo := models.StudentInfo{
-			StudentID:       student.IDX,
-			EnrollmentOrder: req.EnrollmentOrder,
-			Year:            req.Year,
-			Semester:        req.Semester,
-			Grade:           req.Grade,
-			Class:           req.Class,
-			StudentNo:       req.StudentNo,
-		}
-		if err := tx.Create(&studentInfo).Error; err != nil {
-			return err
-		}
-
-		utils.Created(c, "학생 생성 성공", gin.H{
-			"student":     student,
-			"studentInfo": studentInfo,
-		})
-		return nil
+	var result StudentResponse
+	err = config.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		result, err = createStudent(tx, class, req)
+		return err
 	})
 
 	if err != nil {
-		utils.InternalError(c, "학생 생성 실패")
+		utils.BadRequest(c, err.Error())
+		return
 	}
+	utils.Created(c, "학생 생성 성공", result)
+}
+
+type StudentResponse struct {
+	ID                 uint   `json:"idx"`
+	Name               string `json:"name"`
+	Gender             string `json:"gender"`
+	StudentPhone       string `json:"student_phone"`
+	StudentNo          *int   `json:"student_no"`
+	ParentName         string `json:"parent_name"`
+	ParentPhone        string `json:"parent_phone"`
+	ParentRelationship string `json:"parent_relationship"`
 }
 
 // BulkCreate 학생 대량 생성
@@ -88,38 +87,24 @@ func BulkCreate(c *gin.Context) {
 		return
 	}
 
-	var created []gin.H
+	var class models.Classes
+	var created []StudentResponse
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		for i, req := range reqs {
-			if req.Name == "" || req.Year == "" || req.Semester == "" || req.Grade == 0 || req.Class == 0 {
-				return fmt.Errorf("%d번째 학생 데이터가 올바르지 않습니다", i+1)
+			if i == 0 {
+				loaded, err := ownedClassFromRequest(c, req.ClassID)
+				if err != nil {
+					return err
+				}
+				class = loaded
+			} else if req.ClassID != class.IDX {
+				return fmt.Errorf("대량 등록은 하나의 반만 선택할 수 있습니다")
 			}
-
-			student := models.Students{
-				Name:     req.Name,
-				ParentID: req.ParentID,
+			student, err := createStudent(tx, class, req)
+			if err != nil {
+				return fmt.Errorf("%d번째 학생: %w", i+1, err)
 			}
-			if err := tx.Create(&student).Error; err != nil {
-				return err
-			}
-
-			studentInfo := models.StudentInfo{
-				StudentID:       student.IDX,
-				EnrollmentOrder: req.EnrollmentOrder,
-				Year:            req.Year,
-				Semester:        req.Semester,
-				Grade:           req.Grade,
-				Class:           req.Class,
-				StudentNo:       req.StudentNo,
-			}
-			if err := tx.Create(&studentInfo).Error; err != nil {
-				return err
-			}
-
-			created = append(created, gin.H{
-				"student":     student,
-				"studentInfo": studentInfo,
-			})
+			created = append(created, student)
 		}
 		return nil
 	})
@@ -132,12 +117,23 @@ func BulkCreate(c *gin.Context) {
 	utils.Created(c, fmt.Sprintf("%d명 학생 생성 성공", len(created)), created)
 }
 
-// UploadExcel 엑셀 파일로 학생 대량 등록
+// UploadExcel CSV 또는 엑셀 파일로 학생을 대량 등록한다.
 // POST /api/v1/students/upload-excel
 func UploadExcel(c *gin.Context) {
+	classID, err := strconv.ParseUint(c.PostForm("class_id"), 10, 64)
+	if err != nil || classID == 0 {
+		utils.BadRequest(c, "class_id가 필요합니다")
+		return
+	}
+	class, err := ownedClassFromRequest(c, uint(classID))
+	if err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
+
 	file, err := c.FormFile("file")
 	if err != nil {
-		utils.BadRequest(c, "엑셀 파일이 필요합니다")
+		utils.BadRequest(c, "CSV 또는 엑셀 파일이 필요합니다")
 		return
 	}
 
@@ -148,16 +144,20 @@ func UploadExcel(c *gin.Context) {
 	}
 	defer src.Close()
 
-	f, err := excelize.OpenReader(src)
-	if err != nil {
-		utils.BadRequest(c, "엑셀 파일을 읽을 수 없습니다")
-		return
+	var rows [][]string
+	if strings.EqualFold(filepath.Ext(file.Filename), ".csv") {
+		rows, err = csv.NewReader(src).ReadAll()
+	} else {
+		f, openErr := excelize.OpenReader(src)
+		if openErr != nil {
+			utils.BadRequest(c, "CSV 또는 .xlsx 엑셀 파일만 업로드할 수 있습니다")
+			return
+		}
+		defer f.Close()
+		rows, err = f.GetRows("학생목록")
 	}
-	defer f.Close()
-
-	rows, err := f.GetRows("학생목록")
 	if err != nil {
-		utils.BadRequest(c, "시트명이 '학생목록'이어야 합니다")
+		utils.BadRequest(c, "파일을 읽을 수 없습니다. 엑셀은 시트명이 '학생목록'이어야 합니다")
 		return
 	}
 
@@ -166,63 +166,21 @@ func UploadExcel(c *gin.Context) {
 		return
 	}
 
-	var created []gin.H
+	var created []StudentResponse
 	err = config.DB.Transaction(func(tx *gorm.DB) error {
-		for i, row := range rows[1:] { // 헤더 스킵
-			if len(row) < 6 {
-				return fmt.Errorf("%d행: 필수 항목이 부족합니다 (이름, 연도, 학기, 학년, 반, 등록순서)", i+2)
+		for i, row := range rows[1:] {
+			if len(row) == 0 || strings.TrimSpace(row[0]) == "" {
+				continue
 			}
-
-			name := row[0]
-			year := row[1]
-			semester := row[2]
-
-			grade, err := strconv.Atoi(row[3])
+			req, err := createRequestFromRow(uint(classID), row)
 			if err != nil {
-				return fmt.Errorf("%d행: 학년이 숫자가 아닙니다", i+2)
+				return fmt.Errorf("%d행: %w", i+2, err)
 			}
-
-			class, err := strconv.Atoi(row[4])
+			student, err := createStudent(tx, class, req)
 			if err != nil {
-				return fmt.Errorf("%d행: 반이 숫자가 아닙니다", i+2)
+				return fmt.Errorf("%d행: %w", i+2, err)
 			}
-
-			enrollmentOrder, err := strconv.Atoi(row[5])
-			if err != nil {
-				return fmt.Errorf("%d행: 등록순서가 숫자가 아닙니다", i+2)
-			}
-
-			var studentNo *int
-			if len(row) >= 7 && row[6] != "" {
-				no, err := strconv.Atoi(row[6])
-				if err != nil {
-					return fmt.Errorf("%d행: 번호가 숫자가 아닙니다", i+2)
-				}
-				studentNo = &no
-			}
-
-			student := models.Students{Name: name}
-			if err := tx.Create(&student).Error; err != nil {
-				return err
-			}
-
-			studentInfo := models.StudentInfo{
-				StudentID:       student.IDX,
-				EnrollmentOrder: enrollmentOrder,
-				Year:            year,
-				Semester:        semester,
-				Grade:           grade,
-				Class:           class,
-				StudentNo:       studentNo,
-			}
-			if err := tx.Create(&studentInfo).Error; err != nil {
-				return err
-			}
-
-			created = append(created, gin.H{
-				"student":     student,
-				"studentInfo": studentInfo,
-			})
+			created = append(created, student)
 		}
 		return nil
 	})
@@ -245,7 +203,7 @@ func DownloadTemplate(c *gin.Context) {
 	f.SetSheetName("Sheet1", sheet)
 
 	// 헤더
-	headers := []string{"이름", "연도", "학기", "학년", "반", "등록순서", "번호"}
+	headers := []string{"이름", "성별", "학생번호", "학생연락처", "보호자이름", "보호자연락처", "관계"}
 	for i, h := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		f.SetCellValue(sheet, cell, h)
@@ -264,8 +222,8 @@ func DownloadTemplate(c *gin.Context) {
 
 	// 예시 데이터
 	examples := [][]interface{}{
-		{"홍길동", "2026", "1", 3, 2, 1, 15},
-		{"김철수", "2026", "1", 3, 2, 2, 16},
+		{"홍길동", "남", 1, "", "홍보호자", "010-1234-5678", "부"},
+		{"김영희", "여", 2, "", "김보호자", "010-2345-6789", "모"},
 	}
 	for i, row := range examples {
 		for j, val := range row {
@@ -276,12 +234,8 @@ func DownloadTemplate(c *gin.Context) {
 
 	// 열 너비 설정
 	f.SetColWidth(sheet, "A", "A", 12)
-	f.SetColWidth(sheet, "B", "B", 10)
-	f.SetColWidth(sheet, "C", "C", 8)
-	f.SetColWidth(sheet, "D", "D", 8)
-	f.SetColWidth(sheet, "E", "E", 8)
-	f.SetColWidth(sheet, "F", "F", 12)
-	f.SetColWidth(sheet, "G", "G", 8)
+	f.SetColWidth(sheet, "B", "D", 12)
+	f.SetColWidth(sheet, "E", "G", 18)
 
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	c.Header("Content-Disposition", "attachment; filename=student_template.xlsx")
@@ -292,13 +246,42 @@ func DownloadTemplate(c *gin.Context) {
 	}
 }
 
-// GetAll 학생 전체 조회
-// GET /api/v1/students
+// GetAll returns students enrolled in one class owned by the current user.
+// GET /api/v1/students?class_id=1
 func GetAll(c *gin.Context) {
-	var students []models.Students
-	if err := config.DB.Find(&students).Error; err != nil {
+	classID, err := strconv.ParseUint(c.Query("class_id"), 10, 64)
+	if err != nil || classID == 0 {
+		utils.BadRequest(c, "class_id가 필요합니다")
+		return
+	}
+	if _, err := ownedClassFromRequest(c, uint(classID)); err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
+
+	var infos []models.StudentInfo
+	if err := config.DB.Where("class_id = ?", uint(classID)).Order("student_no ASC NULLS LAST, enrollment_order ASC").Find(&infos).Error; err != nil {
 		utils.InternalError(c, "학생 조회 실패")
 		return
+	}
+
+	students := make([]StudentResponse, 0, len(infos))
+	for _, info := range infos {
+		var student models.Students
+		if err := config.DB.First(&student, info.StudentID).Error; err != nil {
+			continue
+		}
+		response := StudentResponse{ID: student.IDX, Name: student.Name, Gender: student.Gender, StudentPhone: student.StudentPhone, StudentNo: info.StudentNo}
+		var link models.StudentParents
+		if err := config.DB.Where("student_id = ?", student.IDX).Order("is_primary DESC, idx ASC").First(&link).Error; err == nil {
+			var parent models.Parents
+			if err := config.DB.First(&parent, link.ParentID).Error; err == nil {
+				response.ParentName = parent.ParentName
+				response.ParentPhone = parent.ParentPhone
+				response.ParentRelationship = link.Relationship
+			}
+		}
+		students = append(students, response)
 	}
 
 	utils.OK(c, "학생 조회 성공", students)
@@ -396,4 +379,107 @@ func Delete(c *gin.Context) {
 	}
 
 	utils.OK(c, "학생 삭제 성공", nil)
+}
+
+func ownedClassFromRequest(c *gin.Context, classID uint) (models.Classes, error) {
+	value, exists := c.Get("userID")
+	if !exists {
+		return models.Classes{}, fmt.Errorf("로그인이 필요합니다")
+	}
+	userID, ok := value.(uint)
+	if !ok || userID == 0 {
+		return models.Classes{}, fmt.Errorf("사용자 정보를 확인할 수 없습니다")
+	}
+	var class models.Classes
+	if err := config.DB.Where("idx = ? AND user_id = ?", classID, userID).First(&class).Error; err != nil {
+		return models.Classes{}, fmt.Errorf("내가 만든 반만 선택할 수 있습니다")
+	}
+	return class, nil
+}
+
+func createRequestFromRow(classID uint, row []string) (CreateRequest, error) {
+	if len(row) < 1 || strings.TrimSpace(row[0]) == "" {
+		return CreateRequest{}, fmt.Errorf("학생 이름이 필요합니다")
+	}
+	req := CreateRequest{ClassID: classID, Name: strings.TrimSpace(row[0])}
+	if len(row) > 1 {
+		req.Gender = strings.TrimSpace(row[1])
+	}
+	if len(row) > 2 && strings.TrimSpace(row[2]) != "" {
+		studentNo, err := strconv.Atoi(strings.TrimSpace(row[2]))
+		if err != nil {
+			return CreateRequest{}, fmt.Errorf("학생번호가 숫자가 아닙니다")
+		}
+		req.StudentNo = &studentNo
+	}
+	if len(row) > 3 {
+		req.StudentPhone = strings.TrimSpace(row[3])
+	}
+	if len(row) > 4 {
+		req.ParentName = strings.TrimSpace(row[4])
+	}
+	if len(row) > 5 {
+		req.ParentPhone = strings.TrimSpace(row[5])
+	}
+	if len(row) > 6 {
+		req.ParentRelationship = strings.TrimSpace(row[6])
+	}
+	return req, nil
+}
+
+func createStudent(tx *gorm.DB, class models.Classes, req CreateRequest) (StudentResponse, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return StudentResponse{}, fmt.Errorf("학생 이름이 필요합니다")
+	}
+
+	parentName := strings.TrimSpace(req.ParentName)
+	parentPhone := strings.TrimSpace(req.ParentPhone)
+	if (parentName == "") != (parentPhone == "") {
+		return StudentResponse{}, fmt.Errorf("보호자 이름과 연락처를 함께 입력해주세요")
+	}
+
+	var parentID *uint
+	var relationship string
+	if parentName != "" {
+		var parent models.Parents
+		err := tx.Where("parent_name = ? AND parent_phone = ?", parentName, parentPhone).First(&parent).Error
+		if err == gorm.ErrRecordNotFound {
+			parent = models.Parents{ParentName: parentName, ParentPhone: parentPhone}
+			if err := tx.Create(&parent).Error; err != nil {
+				return StudentResponse{}, err
+			}
+		} else if err != nil {
+			return StudentResponse{}, err
+		}
+		parentID = &parent.IDX
+		relationship = strings.TrimSpace(req.ParentRelationship)
+		if relationship == "" {
+			relationship = "보호자"
+		}
+	}
+
+	student := models.Students{Name: name, Gender: strings.TrimSpace(req.Gender), StudentPhone: strings.TrimSpace(req.StudentPhone), ParentID: parentID}
+	if err := tx.Create(&student).Error; err != nil {
+		return StudentResponse{}, err
+	}
+
+	var enrollmentCount int64
+	if err := tx.Model(&models.StudentInfo{}).Where("class_id = ?", class.IDX).Count(&enrollmentCount).Error; err != nil {
+		return StudentResponse{}, err
+	}
+	classID := class.IDX
+	info := models.StudentInfo{StudentID: student.IDX, ClassID: &classID, EnrollmentOrder: int(enrollmentCount) + 1, Year: class.Year, Semester: class.Semester, Grade: class.Grade, Class: 0, StudentNo: req.StudentNo}
+	if err := tx.Create(&info).Error; err != nil {
+		return StudentResponse{}, err
+	}
+
+	if parentID != nil {
+		link := models.StudentParents{StudentID: student.IDX, ParentID: *parentID, Relationship: relationship, IsPrimary: true}
+		if err := tx.Create(&link).Error; err != nil {
+			return StudentResponse{}, err
+		}
+	}
+
+	return StudentResponse{ID: student.IDX, Name: student.Name, Gender: student.Gender, StudentPhone: student.StudentPhone, StudentNo: info.StudentNo, ParentName: parentName, ParentPhone: parentPhone, ParentRelationship: relationship}, nil
 }

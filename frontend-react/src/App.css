@@ -878,6 +878,34 @@
   gap: 12px;
 }
 
+.student-section {
+  margin-top: 26px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.student-section-heading,
+.student-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.student-section-heading {
+  justify-content: space-between;
+}
+
+.student-section h2 { margin: 3px 0 0; font-size: 20px; }
+.student-help { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.file-button { cursor: pointer; }
+.file-button input { display: none; }
+.setting-check { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 14px; font-weight: 700; }
+.student-list { display: grid; gap: 8px; margin-top: 16px; }
+.student-row { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(160px, 1fr) minmax(180px, 1.4fr); gap: 12px; align-items: center; padding: 13px; border: 1px solid var(--line); border-radius: 7px; }
+.student-row span, .student-row small { color: var(--muted); overflow-wrap: anywhere; }
+
 .workspace-action {
   min-height: 92px;
   padding: 16px;

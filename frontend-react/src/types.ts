@@ -50,3 +50,14 @@ export interface ClassRoom {
   semester: string
   studentCount: number
 }
+
+export interface Student {
+  id: number
+  name: string
+  gender: string
+  studentNo?: number
+  studentPhone: string
+  parentName: string
+  parentPhone: string
+  parentRelationship: string
+}

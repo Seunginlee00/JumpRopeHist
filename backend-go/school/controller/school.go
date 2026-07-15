@@ -39,6 +39,10 @@ type AddMySchoolRequest struct {
 	SchoolID uint `json:"school_id" binding:"required"`
 }
 
+type SchoolLevelSettingsRequest struct {
+	SchoolLevels []string `json:"school_levels"`
+}
+
 type SearchCandidate struct {
 	Provider    string `json:"provider"`
 	SchoolCode  string `json:"school_code"`
@@ -170,6 +174,7 @@ func Create(c *gin.Context) {
 func GetAll(c *gin.Context) {
 	var schools []models.Schools
 	query := config.DB.Order("name ASC")
+	query = query.Where("school_level IN ? OR school_level = ''", schoolLevelsForCurrentUser(c))
 	if keyword := strings.TrimSpace(c.Query("keyword")); keyword != "" {
 		like := "%" + keyword + "%"
 		query = query.Where("name LIKE ? OR address LIKE ?", like, like).Limit(50)
@@ -194,6 +199,7 @@ func GetMySchools(c *gin.Context) {
 	if err := config.DB.
 		Joins("JOIN user_schools ON user_schools.school_id = schools.idx").
 		Where("user_schools.user_id = ?", userID).
+		Where("schools.school_level IN ? OR schools.school_level = ''", schoolLevelsForCurrentUser(c)).
 		Order("schools.name ASC").
 		Find(&schools).Error; err != nil {
 		utils.InternalError(c, "Failed to retrieve my schools.")
@@ -201,6 +207,59 @@ func GetMySchools(c *gin.Context) {
 	}
 
 	utils.OK(c, "My schools retrieved.", schools)
+}
+
+// GetSchoolLevelSettings returns the school levels visible to the current user.
+func GetSchoolLevelSettings(c *gin.Context) {
+	utils.OK(c, "School level settings retrieved.", gin.H{"school_levels": schoolLevelsForCurrentUser(c)})
+}
+
+// UpdateSchoolLevelSettings changes the school levels visible in school lists.
+func UpdateSchoolLevelSettings(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		utils.Unauthorized(c, "User information is unavailable.")
+		return
+	}
+	var req SchoolLevelSettingsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.BadRequest(c, "school_levels is required.")
+		return
+	}
+	allowed := map[string]bool{"초등학교": true, "중학교": true, "고등학교": true}
+	levels := make([]string, 0, len(req.SchoolLevels))
+	seen := map[string]bool{}
+	for _, level := range req.SchoolLevels {
+		if !allowed[level] {
+			utils.BadRequest(c, "Invalid school level.")
+			return
+		}
+		if !seen[level] {
+			levels, seen[level] = append(levels, level), true
+		}
+	}
+	if len(levels) == 0 {
+		utils.BadRequest(c, "학교급을 하나 이상 선택해주세요.")
+		return
+	}
+	if err := config.DB.Model(&models.Users{}).Where("idx = ?", userID).Update("school_levels", strings.Join(levels, ",")).Error; err != nil {
+		utils.InternalError(c, "Failed to update school level settings.")
+		return
+	}
+	utils.OK(c, "School level settings updated.", gin.H{"school_levels": levels})
+}
+
+func schoolLevelsForCurrentUser(c *gin.Context) []string {
+	defaultLevels := []string{"초등학교", "중학교", "고등학교"}
+	userID, ok := currentUserID(c)
+	if !ok {
+		return defaultLevels
+	}
+	var user models.Users
+	if err := config.DB.Select("school_levels").First(&user, userID).Error; err != nil || strings.TrimSpace(user.SchoolLevels) == "" {
+		return defaultLevels
+	}
+	return strings.Split(user.SchoolLevels, ",")
 }
 
 // AddMySchool associates an existing catalog school with the authenticated user.

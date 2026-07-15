@@ -5,6 +5,7 @@ import type {
   ClassRoom,
   SchoolCandidate,
   SchoolInfo,
+  Student,
   User,
 } from '../types'
 import { clearSession, getSession, type AuthSession } from './session'
@@ -56,6 +57,26 @@ async function request<T>(
     )
   }
 
+  return body.data as T
+}
+
+async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const token = getSession()?.token
+  if (!token) throw new ApiError('로그인이 필요합니다.', 401)
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      body: form,
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new ApiError('백엔드 서버에 연결할 수 없습니다.', 0)
+  }
+  const body = (await response.json().catch(() => null)) as ApiResponse<T> | null
+  if (!response.ok || !body?.success) {
+    throw new ApiError(body?.error || body?.message || '요청을 처리하지 못했습니다.', response.status)
+  }
   return body.data as T
 }
 
@@ -144,6 +165,24 @@ export async function getMySchools(): Promise<SchoolInfo[]> {
   return data.map(mapSchool)
 }
 
+export async function getSchoolLevelSettings(): Promise<string[]> {
+  const data = await request<{ school_levels: string[] }>(
+    '/api/v1/settings/school-levels',
+    {},
+    true,
+  )
+  return data.school_levels
+}
+
+export async function updateSchoolLevelSettings(levels: string[]): Promise<string[]> {
+  const data = await request<{ school_levels: string[] }>(
+    '/api/v1/settings/school-levels',
+    { method: 'PUT', body: JSON.stringify({ school_levels: levels }) },
+    true,
+  )
+  return data.school_levels
+}
+
 export async function addMySchool(schoolId: number): Promise<SchoolInfo> {
   const school = await request<RawSchool>(
     '/api/v1/my-schools',
@@ -200,7 +239,7 @@ export async function getClasses(): Promise<ClassRoom[]> {
 
 export async function createClass(input: {
   schoolId: number
-  className: string
+  className?: string
   grade: number
   year: string
   semester: string
@@ -211,7 +250,7 @@ export async function createClass(input: {
       method: 'POST',
       body: JSON.stringify({
         school_id: input.schoolId,
-        class_name: input.className,
+        ...(input.className ? { class_name: input.className } : {}),
         grade: input.grade,
         year: input.year,
         semester: input.semester,
@@ -220,4 +259,82 @@ export async function createClass(input: {
     true,
   )
   return mapClass(classRoom)
+}
+
+type RawStudent = {
+  idx: number
+  name: string
+  gender?: string
+  student_no?: number
+  student_phone?: string
+  parent_name?: string
+  parent_phone?: string
+  parent_relationship?: string
+}
+
+function mapStudent(student: RawStudent): Student {
+  return {
+    id: student.idx,
+    name: student.name,
+    gender: student.gender ?? '',
+    studentNo: student.student_no,
+    studentPhone: student.student_phone ?? '',
+    parentName: student.parent_name ?? '',
+    parentPhone: student.parent_phone ?? '',
+    parentRelationship: student.parent_relationship ?? '',
+  }
+}
+
+export async function getStudents(classId: number): Promise<Student[]> {
+  const data = await request<RawStudent[]>(`/api/v1/students?class_id=${classId}`, {}, true)
+  return data.map(mapStudent)
+}
+
+export async function createStudent(input: {
+  classId: number
+  name: string
+  gender: string
+  studentNo?: number
+  studentPhone: string
+  parentName: string
+  parentPhone: string
+  parentRelationship: string
+}): Promise<Student> {
+  const data = await request<RawStudent>('/api/v1/students', {
+    method: 'POST',
+    body: JSON.stringify({
+      class_id: input.classId,
+      name: input.name,
+      gender: input.gender,
+      ...(input.studentNo !== undefined ? { student_no: input.studentNo } : {}),
+      student_phone: input.studentPhone,
+      parent_name: input.parentName,
+      parent_phone: input.parentPhone,
+      parent_relationship: input.parentRelationship,
+    }),
+  }, true)
+  return mapStudent(data)
+}
+
+export async function uploadStudents(classId: number, file: File): Promise<Student[]> {
+  const form = new FormData()
+  form.append('class_id', String(classId))
+  form.append('file', file)
+  const data = await requestForm<RawStudent[]>('/api/v1/students/upload-excel', form)
+  return data.map(mapStudent)
+}
+
+export async function downloadStudentTemplate(): Promise<void> {
+  const token = getSession()?.token
+  if (!token) throw new ApiError('로그인이 필요합니다.', 401)
+  const response = await fetch(`${API_BASE_URL}/api/v1/students/template`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) throw new ApiError('양식 파일을 내려받지 못했습니다.', response.status)
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'student_template.xlsx'
+  link.click()
+  URL.revokeObjectURL(url)
 }
