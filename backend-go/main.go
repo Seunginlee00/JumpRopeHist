@@ -50,6 +50,7 @@ func main() {
 	// CORS 설정
 	allowedOrigins := []string{
 		"http://localhost",
+		"https://jump-rope-hist.vercel.app",
 	}
 	r.Use(func(c *gin.Context) {
 		origin := c.Request.Header.Get("Origin")
