@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   ApiUser,
   ClassRoom,
+  SchoolCandidate,
   SchoolInfo,
   User,
 } from '../types'
@@ -113,35 +114,61 @@ export async function changePassword(loginId: string, newPassword: string) {
   })
 }
 
-export async function getSchools(): Promise<SchoolInfo[]> {
-  const data = await request<
-    Array<{ idx: number; name?: string; address?: string }>
-  >('/api/v1/schools', {}, true)
-  return data.map((school) => ({
-    id: school.idx,
-    name: school.name ?? '',
-    address: school.address ?? '',
-  }))
+type RawSchool = {
+  idx: number
+  name?: string
+  address?: string
+  external_provider?: string
+  external_school_code?: string
+  external_office_code?: string
+	  office_name?: string
+  school_level?: string
 }
 
-export async function createSchool(
-  name: string,
-  address: string,
-): Promise<SchoolInfo> {
-  const school = await request<{
-    idx: number
-    name?: string
-    address?: string
-  }>(
-    '/api/v1/schools',
-    { method: 'POST', body: JSON.stringify({ name, address }) },
-    true,
-  )
+function mapSchool(school: RawSchool): SchoolInfo {
   return {
     id: school.idx,
     name: school.name ?? '',
     address: school.address ?? '',
   }
+}
+
+export async function getSchools(keyword?: string): Promise<SchoolInfo[]> {
+  const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''
+  const data = await request<RawSchool[]>(`/api/v1/schools${query}`, {}, true)
+  return data.map(mapSchool)
+}
+
+export async function getMySchools(): Promise<SchoolInfo[]> {
+  const data = await request<RawSchool[]>('/api/v1/my-schools', {}, true)
+  return data.map(mapSchool)
+}
+
+export async function addMySchool(schoolId: number): Promise<SchoolInfo> {
+  const school = await request<RawSchool>(
+    '/api/v1/my-schools',
+    { method: 'POST', body: JSON.stringify({ school_id: schoolId }) },
+    true,
+  )
+  return mapSchool(school)
+}
+
+export async function searchSchools(keyword: string): Promise<SchoolCandidate[]> {
+  const data = await request<RawSchool[]>(
+    `/api/v1/schools?keyword=${encodeURIComponent(keyword)}`,
+    {},
+    true,
+  )
+  return data.map((school) => ({
+    id: school.idx,
+    provider: school.external_provider ?? '',
+    school_code: school.external_school_code ?? '',
+    office_code: school.external_office_code ?? '',
+    name: school.name ?? '',
+    address: school.address ?? '',
+    school_level: school.school_level ?? '',
+    office_name: school.office_name ?? '',
+  }))
 }
 
 type RawClass = {

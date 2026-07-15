@@ -766,6 +766,74 @@
   line-height: 1.6;
 }
 
+.school-search-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.school-search-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.school-candidate-list {
+  display: grid;
+  gap: 8px;
+}
+
+.school-catalog-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.school-candidate {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.school-candidate:hover {
+  border-color: #aebbb4;
+  background: var(--surface-soft);
+}
+
+.school-candidate.selected {
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+
+.school-candidate strong,
+.school-candidate span,
+.school-candidate small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.school-candidate strong {
+  font-size: 14px;
+}
+
+.school-candidate span {
+  color: #3d4843;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.school-candidate small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .modal-actions {
   margin-top: 5px;
   display: flex;

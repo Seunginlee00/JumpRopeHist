@@ -30,6 +30,17 @@ export interface SchoolInfo {
   address: string
 }
 
+export interface SchoolCandidate {
+  id: number
+  provider: string
+  school_code: string
+  office_code: string
+  name: string
+  address: string
+  school_level: string
+  office_name: string
+}
+
 export interface ClassRoom {
   id: number
   schoolId: number

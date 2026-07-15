@@ -31,7 +31,7 @@ func main() {
 
 	// 3. 테이블 자동 생성 (AutoMigrate)
 	// Java JPA의 ddl-auto=update 같은 역할!
-	config.DB.AutoMigrate(
+	if err := config.DB.AutoMigrate(
 		&models.Users{},
 		&models.Schools{},
 		&models.Parents{},
@@ -41,7 +41,10 @@ func main() {
 		&models.Lessons{},
 		&models.StudentLog{},
 		&models.Classes{},
-	)
+		&models.UserSchools{},
+	); err != nil {
+		log.Fatalf("table migration failed: %v", err)
+	}
 	log.Println("✅ 테이블 마이그레이션 완료!")
 
 	// 4. Gin 엔진 생성

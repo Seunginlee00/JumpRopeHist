@@ -11,37 +11,36 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// SetupRoutes 라우터를 설정한다
-// Java Spring의 @RequestMapping 설정과 같은 역할
+// SetupRoutes 라우트를 설정한다.
 func SetupRoutes(r *gin.Engine) {
-	// API 그룹
 	api := r.Group("/api")
 
-	// ─── 인증 (토큰 필요 없음) ───
 	auth := api.Group("/auth")
 	{
-		auth.GET("/public-key", authController.GetPublicKey) // RSA 공개키 조회
-		auth.POST("/encrypt", authController.EncryptText)    // 테스트용: 평문 암호화
+		auth.GET("/public-key", authController.GetPublicKey)
+		auth.POST("/encrypt", authController.EncryptText)
 		auth.POST("/register", authController.Register)
 		auth.POST("/login", authController.Login)
 		auth.POST("/change-password", authController.ChangePassword)
 	}
 
-	// ─── 인증 필요한 API (JWT 필요) ───
 	v1 := api.Group("/v1")
 	v1.Use(middleware.AuthRequired())
 	{
-		// 학교 (로그인한 사용자 모두 가능)
+		v1.GET("/school-search", schoolController.Search)
+		v1.GET("/my-schools", schoolController.GetMySchools)
+		v1.POST("/my-schools", schoolController.AddMySchool)
+
 		schools := v1.Group("/schools")
 		{
-			schools.POST("", schoolController.Create)
+			schools.POST("/import-neis", middleware.AdminRequired(), schoolController.ImportNEIS)
+			schools.POST("", middleware.AdminRequired(), schoolController.Create)
 			schools.GET("", schoolController.GetAll)
 			schools.GET("/:id", schoolController.GetByID)
-			schools.PUT("/:id", schoolController.Update)
-			schools.DELETE("/:id", schoolController.Delete)
+			schools.PUT("/:id", middleware.AdminRequired(), schoolController.Update)
+			schools.DELETE("/:id", middleware.AdminRequired(), schoolController.Delete)
 		}
 
-		// 학생
 		students := v1.Group("/students")
 		{
 			students.POST("", studentController.Create)
@@ -54,7 +53,6 @@ func SetupRoutes(r *gin.Engine) {
 			students.DELETE("/:id", studentController.Delete)
 		}
 
-		// 반 (로그인한 사용자 - 자기가 만든 반만 관리)
 		classes := v1.Group("/classes")
 		{
 			classes.POST("", classController.Create)
@@ -64,7 +62,6 @@ func SetupRoutes(r *gin.Engine) {
 			classes.DELETE("/:id", classController.Delete)
 		}
 
-		// 줄넘기 종목 (관리자 전용)
 		jumpRopeTypes := v1.Group("/jump-rope-types")
 		jumpRopeTypes.Use(middleware.AdminRequired())
 		{

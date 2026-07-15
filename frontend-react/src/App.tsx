@@ -27,10 +27,11 @@ import {
 } from 'react-router-dom'
 import {
   ApiError,
+  addMySchool,
   changePassword,
   createClass,
-  createSchool,
   getClasses,
+  getMySchools,
   getSchools,
   login,
   register,
@@ -585,7 +586,7 @@ function ClassDashboard({
     setError('')
     try {
       const [schoolData, classData] = await Promise.all([
-        getSchools(),
+        getMySchools(),
         getClasses(),
       ])
       setSchools(schoolData)
@@ -641,7 +642,7 @@ function ClassDashboard({
               onClick={() => setSchoolModal(true)}
               type="button"
             >
-              <School aria-hidden="true" /> 학교 추가
+              <School aria-hidden="true" /> 내 학교 추가
             </button>
             <button
               className="primary-button"
@@ -713,11 +714,11 @@ function ClassDashboard({
         )}
         {!loading && !error && schools.length === 0 && (
           <EmptyState
-            action="첫 학교 추가"
-            description="학교를 등록하면 반을 만들고 학생 기록을 시작할 수 있습니다."
+            action="내 학교 추가"
+            description="학교 목록에서 내 학교를 선택하면 반과 학생 기록을 시작할 수 있습니다."
             icon={<School aria-hidden="true" />}
             onAction={() => setSchoolModal(true)}
-            title="등록된 학교가 없습니다"
+            title="등록된 내 학교가 없습니다"
           />
         )}
         {!loading &&
@@ -814,52 +815,108 @@ function SchoolModal({
   onClose: () => void
   onCreated: (school: SchoolInfo) => void
 }) {
-  const [name, setName] = useState('')
-  const [address, setAddress] = useState('')
+  const [keyword, setKeyword] = useState('')
+  const [selectedSchoolId, setSelectedSchoolId] = useState<number>()
+  const [schools, setSchools] = useState<SchoolInfo[]>([])
+  const [schoolsLoading, setSchoolsLoading] = useState(true)
+  const [schoolsError, setSchoolsError] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    let cancelled = false
+    void getSchools()
+      .then((result) => {
+        if (!cancelled) setSchools(result)
+      })
+      .catch((loadError) => {
+        if (!cancelled) {
+          setSchoolsError(
+            messageFromError(loadError, '학교 목록을 불러오지 못했습니다.'),
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSchoolsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const visibleSchools = useMemo(() => {
+    const normalizedKeyword = keyword.trim().toLocaleLowerCase('ko-KR')
+    return schools
+      .filter(
+        (school) =>
+          !normalizedKeyword ||
+          school.name.toLocaleLowerCase('ko-KR').includes(normalizedKeyword),
+      )
+      .sort((left, right) => left.name.localeCompare(right.name, 'ko-KR'))
+  }, [keyword, schools])
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!name.trim()) {
-      setError('학교 이름을 입력해주세요.')
+    if (!selectedSchoolId) {
+      setError('검색 결과에서 학교를 선택해주세요.')
       return
     }
     setLoading(true)
     setError('')
     try {
-      onCreated(await createSchool(name.trim(), address.trim()))
+      onCreated(await addMySchool(selectedSchoolId))
     } catch (submitError) {
-      setError(messageFromError(submitError, '학교 추가에 실패했습니다.'))
+      setError(messageFromError(submitError, '내 학교 추가에 실패했습니다.'))
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <Modal onClose={onClose} title="학교 추가">
+    <Modal onClose={onClose} title="내 학교 추가">
       <form className="modal-form" onSubmit={handleSubmit}>
         <p className="modal-description">
-          지금은 학교명과 주소를 직접 입력합니다. 학교 검색 API는 다음
-          단계에서 연결합니다.
+          적재된 학교 목록에서 내 학교를 선택해주세요.
         </p>
         <Field
           autoFocus
-          label="학교 이름"
+          label="학교 검색"
           name="schoolName"
-          onChange={setName}
+          onChange={setKeyword}
           placeholder="예: 서울초등학교"
-          value={name}
+          value={keyword}
         />
-        <Field
-          label="주소"
-          name="schoolAddress"
-          onChange={setAddress}
-          placeholder="예: 서울특별시 종로구 ..."
-          value={address}
-        />
+        <div className="school-search-panel">
+          <span className="school-search-hint">
+            {schoolsLoading
+              ? '학교 목록을 불러오는 중입니다.'
+              : `학교 ${visibleSchools.length.toLocaleString('ko-KR')}곳`}
+          </span>
+          {schoolsError && <Feedback message={schoolsError} />}
+          {!schoolsLoading && !schoolsError && (
+            <div className="school-candidate-list school-catalog-list" aria-label="학교 목록">
+              {visibleSchools.map((school) => (
+                <button
+                  className={`school-candidate ${
+                    selectedSchoolId === school.id ? 'selected' : ''
+                  }`}
+                  key={school.id}
+                  onClick={() => setSelectedSchoolId(school.id)}
+                  type="button"
+                >
+                  <strong>{school.name}</strong>
+                  <span>{school.address || '주소 정보 없음'}</span>
+                </button>
+              ))}
+              {visibleSchools.length === 0 && (
+                <span className="school-search-hint">일치하는 학교가 없습니다.</span>
+              )}
+            </div>
+          )}
+        </div>
         {error && <Feedback message={error} />}
-        <ModalActions loading={loading} onClose={onClose} submitLabel="학교 추가" />
+        <ModalActions loading={loading} onClose={onClose} submitLabel="내 학교 추가" />
       </form>
     </Modal>
   )
