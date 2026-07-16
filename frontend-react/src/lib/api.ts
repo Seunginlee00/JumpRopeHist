@@ -3,9 +3,12 @@ import type {
   ApiResponse,
   ApiUser,
   ClassRoom,
+  JumpRopeType,
+  RecordSheet,
   SchoolCandidate,
   SchoolInfo,
   Student,
+  StudentPage,
   User,
 } from '../types'
 import { clearSession, getSession, type AuthSession } from './session'
@@ -285,9 +288,110 @@ function mapStudent(student: RawStudent): Student {
   }
 }
 
-export async function getStudents(classId: number): Promise<Student[]> {
-  const data = await request<RawStudent[]>(`/api/v1/students?class_id=${classId}`, {}, true)
-  return data.map(mapStudent)
+type RawStudentPage = {
+  items: RawStudent[]
+  page: number
+  page_size: number
+  total: number
+  total_pages: number
+}
+
+export async function getStudents(
+  classId: number,
+  page = 1,
+  pageSize = 10,
+): Promise<StudentPage> {
+  const data = await request<RawStudentPage>(
+    `/api/v1/students?class_id=${classId}&page=${page}&page_size=${pageSize}`,
+    {},
+    true,
+  )
+  return {
+    items: data.items.map(mapStudent),
+    page: data.page,
+    pageSize: data.page_size,
+    total: data.total,
+    totalPages: data.total_pages,
+  }
+}
+
+type RawJumpRopeType = {
+  idx: number
+  type_name: string
+  type_description?: string
+}
+
+type RawRecord = {
+  student_info_id: number
+  student_id: number
+  student_no?: number
+  name: string
+  type_count?: number
+}
+
+type RawRecordSheet = {
+  class_id: number
+  report_date: string
+  jump_rope_type_id: number
+  records: RawRecord[]
+}
+
+function mapRecordSheet(sheet: RawRecordSheet): RecordSheet {
+  return {
+    classId: sheet.class_id,
+    reportDate: sheet.report_date,
+    jumpRopeTypeId: sheet.jump_rope_type_id,
+    records: sheet.records.map((record) => ({
+      studentInfoId: record.student_info_id,
+      studentId: record.student_id,
+      studentNo: record.student_no,
+      name: record.name,
+      typeCount: record.type_count,
+    })),
+  }
+}
+
+export async function getJumpRopeTypes(): Promise<JumpRopeType[]> {
+  const data = await request<RawJumpRopeType[]>('/api/v1/jump-rope-types', {}, true)
+  return data.map((type) => ({
+    id: type.idx,
+    name: type.type_name,
+    description: type.type_description ?? '',
+  }))
+}
+
+export async function getStudentRecordSheet(
+  classId: number,
+  reportDate: string,
+  jumpRopeTypeId: number,
+): Promise<RecordSheet> {
+  const data = await request<RawRecordSheet>(
+    `/api/v1/student-logs?class_id=${classId}&report_date=${reportDate}&jump_rope_type_id=${jumpRopeTypeId}`,
+    {},
+    true,
+  )
+  return mapRecordSheet(data)
+}
+
+export async function saveStudentRecords(input: {
+  classId: number
+  reportDate: string
+  jumpRopeTypeId: number
+  records: Array<{ studentInfoId: number; typeCount?: number }>
+}): Promise<RecordSheet> {
+  const data = await request<RawRecordSheet>('/api/v1/student-logs/bulk', {
+    method: 'PUT',
+    body: JSON.stringify({
+      class_id: input.classId,
+      report_date: input.reportDate,
+      jump_rope_type_id: input.jumpRopeTypeId,
+      records: input.records.map((record) => ({
+        student_info_id: record.studentInfoId,
+        ...(record.typeCount !== undefined ? { type_count: record.typeCount } : {}),
+      })),
+    }),
+  }, true)
+  return mapRecordSheet(data)
 }
 
 export async function createStudent(input: {
@@ -314,6 +418,39 @@ export async function createStudent(input: {
     }),
   }, true)
   return mapStudent(data)
+}
+
+export async function updateStudent(input: {
+  id: number
+  classId: number
+  name: string
+  gender: string
+  studentNo?: number
+  studentPhone: string
+  parentName: string
+  parentPhone: string
+  parentRelationship: string
+}): Promise<Student> {
+  const data = await request<RawStudent>(`/api/v1/students/${input.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      class_id: input.classId,
+      name: input.name,
+      gender: input.gender,
+      ...(input.studentNo !== undefined ? { student_no: input.studentNo } : {}),
+      student_phone: input.studentPhone,
+      parent_name: input.parentName,
+      parent_phone: input.parentPhone,
+      parent_relationship: input.parentRelationship,
+    }),
+  }, true)
+  return mapStudent(data)
+}
+
+export async function deleteStudent(classId: number, studentId: number): Promise<void> {
+  await request<null>(`/api/v1/students/${studentId}?class_id=${classId}`, {
+    method: 'DELETE',
+  }, true)
 }
 
 export async function uploadStudents(classId: number, file: File): Promise<Student[]> {

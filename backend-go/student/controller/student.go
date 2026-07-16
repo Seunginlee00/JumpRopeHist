@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
+)
+
+var (
+	studentNamePattern = regexp.MustCompile(`^[가-힣a-zA-Z\s]+$`)
+	mobilePhonePattern = regexp.MustCompile(`^010-\d{4}-\d{4}$`)
 )
 
 // CreateRequest 학생 생성 요청
@@ -30,8 +36,14 @@ type CreateRequest struct {
 
 // UpdateRequest 학생 수정 요청
 type UpdateRequest struct {
-	Name     string `json:"name"`
-	ParentID *uint  `json:"parentId"`
+	ClassID            uint   `json:"class_id" binding:"required"`
+	Name               string `json:"name" binding:"required"`
+	Gender             string `json:"gender"`
+	StudentPhone       string `json:"student_phone"`
+	StudentNo          *int   `json:"student_no"`
+	ParentName         string `json:"parent_name"`
+	ParentPhone        string `json:"parent_phone"`
+	ParentRelationship string `json:"parent_relationship"`
 }
 
 // Create 학생 생성
@@ -40,6 +52,10 @@ func Create(c *gin.Context) {
 	var req CreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.BadRequest(c, "입력값이 올바르지 않습니다")
+		return
+	}
+	if err := validateStudentFields(req.Name, req.StudentPhone, req.ParentName, req.ParentPhone); err != nil {
+		utils.BadRequest(c, err.Error())
 		return
 	}
 	class, err := ownedClassFromRequest(c, req.ClassID)
@@ -71,6 +87,14 @@ type StudentResponse struct {
 	ParentName         string `json:"parent_name"`
 	ParentPhone        string `json:"parent_phone"`
 	ParentRelationship string `json:"parent_relationship"`
+}
+
+type StudentPageResponse struct {
+	Items      []StudentResponse `json:"items"`
+	Page       int               `json:"page"`
+	PageSize   int               `json:"page_size"`
+	Total      int64             `json:"total"`
+	TotalPages int               `json:"total_pages"`
 }
 
 // BulkCreate 학생 대량 생성
@@ -247,7 +271,7 @@ func DownloadTemplate(c *gin.Context) {
 }
 
 // GetAll returns students enrolled in one class owned by the current user.
-// GET /api/v1/students?class_id=1
+// GET /api/v1/students?class_id=1&page=1&page_size=10
 func GetAll(c *gin.Context) {
 	classID, err := strconv.ParseUint(c.Query("class_id"), 10, 64)
 	if err != nil || classID == 0 {
@@ -259,8 +283,21 @@ func GetAll(c *gin.Context) {
 		return
 	}
 
+	page := positiveQueryInt(c, "page", 1, 1, 1_000_000)
+	pageSize := positiveQueryInt(c, "page_size", 10, 1, 100)
+
+	var total int64
+	if err := config.DB.Model(&models.StudentInfo{}).Where("class_id = ?", uint(classID)).Count(&total).Error; err != nil {
+		utils.InternalError(c, "학생 수 조회 실패")
+		return
+	}
+	totalPages := int((total + int64(pageSize) - 1) / int64(pageSize))
+	if totalPages > 0 && page > totalPages {
+		page = totalPages
+	}
+
 	var infos []models.StudentInfo
-	if err := config.DB.Where("class_id = ?", uint(classID)).Order("student_no ASC NULLS LAST, enrollment_order ASC").Find(&infos).Error; err != nil {
+	if err := config.DB.Where("class_id = ?", uint(classID)).Order("student_no ASC NULLS LAST, enrollment_order ASC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&infos).Error; err != nil {
 		utils.InternalError(c, "학생 조회 실패")
 		return
 	}
@@ -284,7 +321,22 @@ func GetAll(c *gin.Context) {
 		students = append(students, response)
 	}
 
-	utils.OK(c, "학생 조회 성공", students)
+	utils.OK(c, "학생 조회 성공", StudentPageResponse{Items: students, Page: page, PageSize: pageSize, Total: total, TotalPages: totalPages})
+}
+
+func positiveQueryInt(c *gin.Context, key string, fallback int, minimum int, maximum int) int {
+	rawValue := strings.TrimSpace(c.Query(key))
+	if rawValue == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(rawValue)
+	if err != nil || value < minimum {
+		return fallback
+	}
+	if value > maximum {
+		return maximum
+	}
+	return value
 }
 
 // GetByID 학생 단건 조회 (상세정보 포함)
@@ -320,31 +372,90 @@ func Update(c *gin.Context) {
 		return
 	}
 
-	var student models.Students
-	if err := config.DB.First(&student, id).Error; err != nil {
-		utils.NotFound(c, "학생을 찾을 수 없습니다")
-		return
-	}
-
 	var req UpdateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.BadRequest(c, "입력값이 올바르지 않습니다")
 		return
 	}
-
-	if req.Name != "" {
-		student.Name = req.Name
+	if err := validateStudentFields(req.Name, req.StudentPhone, req.ParentName, req.ParentPhone); err != nil {
+		utils.BadRequest(c, err.Error())
+		return
 	}
-	if req.ParentID != nil {
-		student.ParentID = req.ParentID
-	}
-
-	if err := config.DB.Save(&student).Error; err != nil {
-		utils.InternalError(c, "학생 수정 실패")
+	class, err := ownedClassFromRequest(c, req.ClassID)
+	if err != nil {
+		utils.Forbidden(c, err.Error())
 		return
 	}
 
-	utils.OK(c, "학생 수정 성공", student)
+	var result StudentResponse
+	err = config.DB.Transaction(func(tx *gorm.DB) error {
+		var info models.StudentInfo
+		if err := tx.Where("student_id = ? AND class_id = ?", id, class.IDX).First(&info).Error; err != nil {
+			return err
+		}
+
+		var student models.Students
+		if err := tx.First(&student, id).Error; err != nil {
+			return err
+		}
+
+		parentName := strings.TrimSpace(req.ParentName)
+		parentPhone := strings.TrimSpace(req.ParentPhone)
+		if (parentName == "") != (parentPhone == "") {
+			return fmt.Errorf("보호자 이름과 연락처를 함께 입력해주세요")
+		}
+
+		student.Name = strings.TrimSpace(req.Name)
+		student.Gender = strings.TrimSpace(req.Gender)
+		student.StudentPhone = strings.TrimSpace(req.StudentPhone)
+		student.ParentID = nil
+		if parentName != "" {
+			var parent models.Parents
+			err := tx.Where("parent_name = ? AND parent_phone = ?", parentName, parentPhone).First(&parent).Error
+			if err == gorm.ErrRecordNotFound {
+				parent = models.Parents{ParentName: parentName, ParentPhone: parentPhone}
+				if err := tx.Create(&parent).Error; err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
+			}
+			student.ParentID = &parent.IDX
+			if err := tx.Where("student_id = ?", student.IDX).Delete(&models.StudentParents{}).Error; err != nil {
+				return err
+			}
+			relationship := strings.TrimSpace(req.ParentRelationship)
+			if relationship == "" {
+				relationship = "보호자"
+			}
+			if err := tx.Create(&models.StudentParents{StudentID: student.IDX, ParentID: parent.IDX, Relationship: relationship, IsPrimary: true}).Error; err != nil {
+				return err
+			}
+		} else if err := tx.Where("student_id = ?", student.IDX).Delete(&models.StudentParents{}).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Save(&student).Error; err != nil {
+			return err
+		}
+		info.StudentNo = req.StudentNo
+		if err := tx.Save(&info).Error; err != nil {
+			return err
+		}
+
+		result = StudentResponse{ID: student.IDX, Name: student.Name, Gender: student.Gender, StudentPhone: student.StudentPhone, StudentNo: info.StudentNo, ParentName: parentName, ParentPhone: parentPhone, ParentRelationship: strings.TrimSpace(req.ParentRelationship)}
+		return nil
+	})
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			utils.NotFound(c, "학생을 찾을 수 없습니다")
+		} else {
+			utils.BadRequest(c, err.Error())
+		}
+		return
+	}
+
+	utils.OK(c, "학생 수정 성공", result)
 }
 
 // Delete 학생 삭제 (상세정보도 함께)
@@ -356,21 +467,45 @@ func Delete(c *gin.Context) {
 		return
 	}
 
+	classID, err := strconv.ParseUint(c.Query("class_id"), 10, 64)
+	if err != nil || classID == 0 {
+		utils.BadRequest(c, "class_id가 필요합니다")
+		return
+	}
+	class, err := ownedClassFromRequest(c, uint(classID))
+	if err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
+
 	err = config.DB.Transaction(func(tx *gorm.DB) error {
-		// 상세정보 먼저 삭제
-		if err := tx.Where("student_id = ?", id).Delete(&models.StudentInfo{}).Error; err != nil {
+		var info models.StudentInfo
+		if err := tx.Where("student_id = ? AND class_id = ?", id, class.IDX).First(&info).Error; err != nil {
 			return err
 		}
-		// 학생 삭제
-		result := tx.Delete(&models.Students{}, id)
-		if result.RowsAffected == 0 {
-			return fmt.Errorf("not_found")
+		if err := tx.Delete(&info).Error; err != nil {
+			return err
 		}
-		return result.Error
+
+		var remaining int64
+		if err := tx.Model(&models.StudentInfo{}).Where("student_id = ?", id).Count(&remaining).Error; err != nil {
+			return err
+		}
+		if remaining == 0 {
+			if err := tx.Where("student_id = ?", id).Delete(&models.StudentParents{}).Error; err != nil {
+				return err
+			}
+			result := tx.Delete(&models.Students{}, id)
+			if result.RowsAffected == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			return result.Error
+		}
+		return nil
 	})
 
 	if err != nil {
-		if err.Error() == "not_found" {
+		if err == gorm.ErrRecordNotFound {
 			utils.NotFound(c, "학생을 찾을 수 없습니다")
 		} else {
 			utils.InternalError(c, "학생 삭제 실패")
@@ -429,14 +564,11 @@ func createRequestFromRow(classID uint, row []string) (CreateRequest, error) {
 
 func createStudent(tx *gorm.DB, class models.Classes, req CreateRequest) (StudentResponse, error) {
 	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		return StudentResponse{}, fmt.Errorf("학생 이름이 필요합니다")
-	}
-
+	studentPhone := strings.TrimSpace(req.StudentPhone)
 	parentName := strings.TrimSpace(req.ParentName)
 	parentPhone := strings.TrimSpace(req.ParentPhone)
-	if (parentName == "") != (parentPhone == "") {
-		return StudentResponse{}, fmt.Errorf("보호자 이름과 연락처를 함께 입력해주세요")
+	if err := validateStudentFields(name, studentPhone, parentName, parentPhone); err != nil {
+		return StudentResponse{}, err
 	}
 
 	var parentID *uint
@@ -459,7 +591,7 @@ func createStudent(tx *gorm.DB, class models.Classes, req CreateRequest) (Studen
 		}
 	}
 
-	student := models.Students{Name: name, Gender: strings.TrimSpace(req.Gender), StudentPhone: strings.TrimSpace(req.StudentPhone), ParentID: parentID}
+	student := models.Students{Name: name, Gender: strings.TrimSpace(req.Gender), StudentPhone: studentPhone, ParentID: parentID}
 	if err := tx.Create(&student).Error; err != nil {
 		return StudentResponse{}, err
 	}
@@ -482,4 +614,28 @@ func createStudent(tx *gorm.DB, class models.Classes, req CreateRequest) (Studen
 	}
 
 	return StudentResponse{ID: student.IDX, Name: student.Name, Gender: student.Gender, StudentPhone: student.StudentPhone, StudentNo: info.StudentNo, ParentName: parentName, ParentPhone: parentPhone, ParentRelationship: relationship}, nil
+}
+
+func validateStudentFields(name, studentPhone, parentName, parentPhone string) error {
+	name = strings.TrimSpace(name)
+	studentPhone = strings.TrimSpace(studentPhone)
+	parentName = strings.TrimSpace(parentName)
+	parentPhone = strings.TrimSpace(parentPhone)
+
+	if name == "" || !studentNamePattern.MatchString(name) {
+		return fmt.Errorf("학생 이름은 한글 또는 영문만 입력해주세요")
+	}
+	if studentPhone != "" && !mobilePhonePattern.MatchString(studentPhone) {
+		return fmt.Errorf("학생 연락처는 010-0000-0000 형식으로 입력해주세요")
+	}
+	if (parentName == "") != (parentPhone == "") {
+		return fmt.Errorf("보호자 이름과 연락처를 함께 입력해주세요")
+	}
+	if parentName != "" && !studentNamePattern.MatchString(parentName) {
+		return fmt.Errorf("보호자 이름은 한글 또는 영문만 입력해주세요")
+	}
+	if parentPhone != "" && !mobilePhonePattern.MatchString(parentPhone) {
+		return fmt.Errorf("보호자 연락처는 010-0000-0000 형식으로 입력해주세요")
+	}
+	return nil
 }

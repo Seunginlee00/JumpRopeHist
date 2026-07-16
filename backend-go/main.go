@@ -47,6 +47,7 @@ func main() {
 		log.Fatalf("table migration failed: %v", err)
 	}
 	log.Println("✅ 테이블 마이그레이션 완료!")
+	seedDefaultJumpRopeTypes()
 
 	// 4. Gin 엔진 생성
 	r := gin.Default()
@@ -89,4 +90,30 @@ func main() {
 
 	log.Printf("🚀 서버 시작: http://localhost:%s\n", port)
 	r.Run(":" + port)
+}
+
+func seedDefaultJumpRopeTypes() {
+	defaults := []models.JumpRopeType{
+		{TypeName: "이단뛰기", TypeDescription: "양발을 한 번의 회전에 두 번 넘기는 기본 이단 뛰기"},
+		{TypeName: "번갈아 뛰기", TypeDescription: "왼발과 오른발을 번갈아 넘는 줄넘기"},
+		{TypeName: "오래 뛰기", TypeDescription: "정해진 시간 동안 연속으로 뛰는 줄넘기"},
+		{TypeName: "한발 뛰기", TypeDescription: "한 발로 연속해서 뛰는 줄넘기"},
+		{TypeName: "앞뒤 뛰기", TypeDescription: "앞과 뒤로 이동하며 뛰는 줄넘기"},
+	}
+
+	for _, jumpRopeType := range defaults {
+		var count int64
+		if err := config.DB.Model(&models.JumpRopeType{}).
+			Where("type_name = ?", jumpRopeType.TypeName).
+			Count(&count).Error; err != nil {
+			log.Printf("기본 종목 확인 실패: %v", err)
+			continue
+		}
+		if count > 0 {
+			continue
+		}
+		if err := config.DB.Create(&jumpRopeType).Error; err != nil {
+			log.Printf("기본 종목 생성 실패 (%s): %v", jumpRopeType.TypeName, err)
+		}
+	}
 }

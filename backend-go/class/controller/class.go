@@ -27,6 +27,17 @@ type UpdateRequest struct {
 	Semester  string `json:"semester"`
 }
 
+// ClassResponse adds the current enrollment count to the class data consumed by the client.
+type ClassResponse struct {
+	models.Classes
+	StudentCount int64 `json:"student_count"`
+}
+
+type classStudentCount struct {
+	ClassID      uint  `gorm:"column:class_id"`
+	StudentCount int64 `gorm:"column:student_count"`
+}
+
 // Create creates a class only under a school selected by the current user.
 func Create(c *gin.Context) {
 	userID, ok := currentUserID(c)
@@ -119,7 +130,37 @@ func GetAll(c *gin.Context) {
 		utils.InternalError(c, "Failed to retrieve classes.")
 		return
 	}
-	utils.OK(c, "Classes retrieved.", classes)
+
+	classIDs := make([]uint, 0, len(classes))
+	for _, class := range classes {
+		classIDs = append(classIDs, class.IDX)
+	}
+
+	studentCounts := make(map[uint]int64, len(classes))
+	if len(classIDs) > 0 {
+		var counts []classStudentCount
+		if err := config.DB.Model(&models.StudentInfo{}).
+			Select("class_id, COUNT(*) AS student_count").
+			Where("class_id IN ?", classIDs).
+			Group("class_id").
+			Scan(&counts).Error; err != nil {
+			utils.InternalError(c, "Failed to retrieve student counts.")
+			return
+		}
+		for _, count := range counts {
+			studentCounts[count.ClassID] = count.StudentCount
+		}
+	}
+
+	response := make([]ClassResponse, 0, len(classes))
+	for _, class := range classes {
+		response = append(response, ClassResponse{
+			Classes:      class,
+			StudentCount: studentCounts[class.IDX],
+		})
+	}
+
+	utils.OK(c, "Classes retrieved.", response)
 }
 
 func GetByID(c *gin.Context) {

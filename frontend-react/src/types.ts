@@ -61,3 +61,32 @@ export interface Student {
   parentPhone: string
   parentRelationship: string
 }
+
+export interface StudentPage {
+  items: Student[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
+export interface JumpRopeType {
+  id: number
+  name: string
+  description: string
+}
+
+export interface StudentRecord {
+  studentInfoId: number
+  studentId: number
+  studentNo?: number
+  name: string
+  typeCount?: number
+}
+
+export interface RecordSheet {
+  classId: number
+  reportDate: string
+  jumpRopeTypeId: number
+  records: StudentRecord[]
+}

@@ -7,6 +7,7 @@ import (
 	"jump-rope-hist/middleware"
 	schoolController "jump-rope-hist/school/controller"
 	studentController "jump-rope-hist/student/controller"
+	studentLogController "jump-rope-hist/student_log/controller"
 
 	"github.com/gin-gonic/gin"
 )
@@ -65,13 +66,18 @@ func SetupRoutes(r *gin.Engine) {
 		}
 
 		jumpRopeTypes := v1.Group("/jump-rope-types")
-		jumpRopeTypes.Use(middleware.AdminRequired())
 		{
-			jumpRopeTypes.POST("", jumpRopeTypeController.Create)
 			jumpRopeTypes.GET("", jumpRopeTypeController.GetAll)
 			jumpRopeTypes.GET("/:id", jumpRopeTypeController.GetByID)
-			jumpRopeTypes.PUT("/:id", jumpRopeTypeController.Update)
-			jumpRopeTypes.DELETE("/:id", jumpRopeTypeController.Delete)
+			jumpRopeTypes.POST("", middleware.AdminRequired(), jumpRopeTypeController.Create)
+			jumpRopeTypes.PUT("/:id", middleware.AdminRequired(), jumpRopeTypeController.Update)
+			jumpRopeTypes.DELETE("/:id", middleware.AdminRequired(), jumpRopeTypeController.Delete)
+		}
+
+		studentLogs := v1.Group("/student-logs")
+		{
+			studentLogs.GET("", studentLogController.GetSheet)
+			studentLogs.PUT("/bulk", studentLogController.SaveBulk)
 		}
 	}
 }

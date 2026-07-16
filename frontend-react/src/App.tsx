@@ -5,14 +5,19 @@ import {
   BarChart3,
   BookOpenCheck,
   Building2,
+  ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardList,
+  Pencil,
   LogOut,
   Menu,
   Plus,
   RefreshCw,
   School,
   Search,
+  Trash2,
   Users,
   X,
 } from 'lucide-react'
@@ -31,16 +36,21 @@ import {
   changePassword,
   createClass,
   createStudent,
+  deleteStudent,
   downloadStudentTemplate,
   getClasses,
+  getJumpRopeTypes,
   getMySchools,
   getSchoolLevelSettings,
   getSchools,
+  getStudentRecordSheet,
   getStudents,
   login,
   register,
+  saveStudentRecords,
   uploadStudents,
   updateSchoolLevelSettings,
+  updateStudent,
 } from './lib/api'
 import {
   clearSession,
@@ -52,6 +62,16 @@ import type { ClassRoom, SchoolInfo, Student } from './types'
 import './App.css'
 
 type AuthMode = 'login' | 'register' | 'password'
+
+const NAME_PATTERN = /^[가-힣a-zA-Z\s]+$/
+const MOBILE_PHONE_PATTERN = /^010-\d{4}-\d{4}$/
+
+function todayDate() {
+  const today = new Date()
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  return `${today.getFullYear()}-${month}-${day}`
+}
 
 function App() {
   const [session, setSession] = useState<AuthSession | null>(() => getSession())
@@ -91,6 +111,14 @@ function App() {
         element={
           <ProtectedRoute session={session}>
             <ClassWorkspace session={session!} onLogout={handleLogout} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/records"
+        element={
+          <ProtectedRoute session={session}>
+            <RecordManagement session={session!} onLogout={handleLogout} />
           </ProtectedRoute>
         }
       />
@@ -496,13 +524,15 @@ function AppShell({
     <div className="app-shell">
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
-          <div className="brand-mark">
-            <BookOpenCheck aria-hidden="true" />
-          </div>
-          <div>
-            <strong>JumpRopeHist</strong>
-            <span>줄넘기 기록부</span>
-          </div>
+          <NavLink aria-label="JumpRopeHist 메인으로" className="sidebar-brand-link" to="/classes">
+            <div className="brand-mark">
+              <BookOpenCheck aria-hidden="true" />
+            </div>
+            <div className="sidebar-brand-copy">
+              <strong>JumpRopeHist</strong>
+              <span>줄넘기 기록부</span>
+            </div>
+          </NavLink>
           <button
             aria-label="메뉴 닫기"
             className="icon-button mobile-only"
@@ -519,9 +549,9 @@ function AppShell({
           <span className="nav-disabled">
             <Users aria-hidden="true" /> 학생 관리 <small>준비 중</small>
           </span>
-          <span className="nav-disabled">
-            <ClipboardList aria-hidden="true" /> 기록 관리 <small>준비 중</small>
-          </span>
+          <NavLink to="/records">
+            <ClipboardList aria-hidden="true" /> 기록 관리
+          </NavLink>
           <span className="nav-disabled">
             <BarChart3 aria-hidden="true" /> 통계 <small>준비 중</small>
           </span>
@@ -561,7 +591,9 @@ function AppShell({
           >
             <Menu aria-hidden="true" />
           </button>
-          <strong>JumpRopeHist</strong>
+          <NavLink aria-label="JumpRopeHist 메인으로" className="mobile-brand-link" to="/classes">
+            JumpRopeHist
+          </NavLink>
           <div className="avatar small">{session.user.name.slice(0, 1)}</div>
         </header>
         {children}
@@ -1022,12 +1054,11 @@ function ClassModal({
             ))}
           </select>
         </label>
-        <Field
+        <NumberField
           label="학년"
           min="1"
           name="grade"
           onChange={setGrade}
-          type="number"
           value={grade}
         />
         <div className="form-grid">
@@ -1069,6 +1100,153 @@ function ClassModal({
   )
 }
 
+function RecordManagement({
+  session,
+  onLogout,
+}: {
+  session: AuthSession
+  onLogout: () => void
+}) {
+  const [classes, setClasses] = useState<ClassRoom[]>([])
+  const [types, setTypes] = useState<Array<{ id: number; name: string }>>([])
+  const [classId, setClassId] = useState(0)
+  const [jumpRopeTypeId, setJumpRopeTypeId] = useState(0)
+  const [reportDate, setReportDate] = useState(todayDate)
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; count: string }>>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    const loadOptions = async () => {
+      setLoading(true)
+      setError('')
+      try {
+        const [loadedClasses, loadedTypes] = await Promise.all([getClasses(), getJumpRopeTypes()])
+        setClasses(loadedClasses)
+        setTypes(loadedTypes)
+        setClassId((current) => current || loadedClasses[0]?.id || 0)
+        setJumpRopeTypeId((current) => current || loadedTypes[0]?.id || 0)
+      } catch (loadError) {
+        setError(messageFromError(loadError, '기록 관리 정보를 불러오지 못했습니다.'))
+      } finally {
+        setLoading(false)
+      }
+    }
+    void loadOptions()
+  }, [])
+
+  useEffect(() => {
+    if (!classId || !jumpRopeTypeId || !reportDate) return
+    const loadRecords = async () => {
+      setLoading(true)
+      setError('')
+      setMessage('')
+      try {
+        const sheet = await getStudentRecordSheet(classId, reportDate, jumpRopeTypeId)
+        setRecords(sheet.records.map((record) => ({
+          studentInfoId: record.studentInfoId,
+          studentNo: record.studentNo,
+          name: record.name,
+          count: record.typeCount?.toString() ?? '',
+        })))
+      } catch (loadError) {
+        setError(messageFromError(loadError, '학생 기록을 불러오지 못했습니다.'))
+      } finally {
+        setLoading(false)
+      }
+    }
+    void loadRecords()
+  }, [classId, jumpRopeTypeId, reportDate])
+
+  const saveRecords = async () => {
+    if (!classId || !jumpRopeTypeId) return
+    setSaving(true)
+    setError('')
+    setMessage('')
+    try {
+      const sheet = await saveStudentRecords({
+        classId,
+        reportDate,
+        jumpRopeTypeId,
+        records: records.map((record) => ({
+          studentInfoId: record.studentInfoId,
+          ...(record.count === '' ? {} : { typeCount: Number(record.count) }),
+        })),
+      })
+      setRecords(sheet.records.map((record) => ({
+        studentInfoId: record.studentInfoId,
+        studentNo: record.studentNo,
+        name: record.name,
+        count: record.typeCount?.toString() ?? '',
+      })))
+      setMessage('학생 기록을 저장했습니다.')
+    } catch (saveError) {
+      setError(messageFromError(saveError, '학생 기록 저장에 실패했습니다.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <AppShell session={session} onLogout={onLogout}>
+      <main className="page">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">수행 기록</p>
+            <h1>기록 관리</h1>
+            <p>날짜와 종목을 선택한 뒤 학생별 줄넘기 횟수를 입력합니다.</p>
+          </div>
+        </div>
+        <section className="record-panel">
+          <div className="record-controls">
+            <label className="field">
+              <span>반</span>
+              <select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>
+                {classes.length === 0 ? <option value={0}>등록된 반 없음</option> : classes.map((classRoom) => <option key={classRoom.id} value={classRoom.id}>{classRoom.className}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>기록 날짜</span>
+              <input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} />
+            </label>
+            <label className="field">
+              <span>줄넘기 종목</span>
+              <select onChange={(event) => setJumpRopeTypeId(Number(event.target.value))} value={jumpRopeTypeId}>
+                {types.length === 0 ? <option value={0}>등록된 종목 없음</option> : types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+              </select>
+            </label>
+          </div>
+          {error && <Feedback message={error} />}
+          {message && <Feedback message={message} success />}
+          {loading ? <LoadingState /> : !classId ? (
+            <EmptyState description="먼저 학교와 반 관리에서 반을 추가해주세요." icon={<Building2 aria-hidden="true" />} title="등록된 반이 없습니다" />
+          ) : records.length === 0 ? (
+            <EmptyState description="이 반에 학생을 등록하면 기록을 입력할 수 있습니다." icon={<Users aria-hidden="true" />} title="등록된 학생이 없습니다" />
+          ) : (
+            <>
+              <div className="record-list">
+                {records.map((record) => (
+                  <label className="record-row" key={record.studentInfoId}>
+                    <span className="record-student">{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span>
+                    <input aria-label={`${record.name} 학생 횟수`} inputMode="numeric" min="0" onChange={(event) => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, count: event.target.value.replace(/\D/g, '') } : item))} placeholder="횟수 입력" type="text" value={record.count} />
+                    <span className="record-unit">회</span>
+                  </label>
+                ))}
+              </div>
+              <div className="record-save-bar">
+                <span>빈 칸으로 저장하면 해당 학생의 기존 기록은 삭제됩니다.</span>
+                <button className="primary-button" disabled={saving} onClick={() => void saveRecords()} type="button">{saving ? <Spinner /> : '기록 저장'}</button>
+              </div>
+            </>
+          )}
+        </section>
+      </main>
+    </AppShell>
+  )
+}
+
 function ClassWorkspace({
   session,
   onLogout,
@@ -1087,20 +1265,29 @@ function ClassWorkspace({
   const [students, setStudents] = useState<Student[]>([])
   const [loadingStudents, setLoadingStudents] = useState(true)
   const [studentError, setStudentError] = useState('')
+  const [studentPage, setStudentPage] = useState(1)
+  const [studentPageSize, setStudentPageSize] = useState(10)
+  const [studentTotal, setStudentTotal] = useState(0)
+  const [studentTotalPages, setStudentTotalPages] = useState(0)
   const [studentModal, setStudentModal] = useState(false)
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null)
 
-  const loadStudents = useCallback(async () => {
+  const loadStudents = useCallback(async (requestedPage = studentPage) => {
     if (!classRoom) return
     setLoadingStudents(true)
     setStudentError('')
     try {
-      setStudents(await getStudents(classRoom.id))
+      const result = await getStudents(classRoom.id, requestedPage, studentPageSize)
+      setStudents(result.items)
+      setStudentPage(result.page)
+      setStudentTotal(result.total)
+      setStudentTotalPages(result.totalPages)
     } catch (error) {
       setStudentError(messageFromError(error, '학생 목록을 불러오지 못했습니다.'))
     } finally {
       setLoadingStudents(false)
     }
-  }, [classRoom])
+  }, [classRoom, studentPage, studentPageSize])
 
   useEffect(() => {
     void loadStudents()
@@ -1110,17 +1297,40 @@ function ClassWorkspace({
     return <Navigate to="/classes" replace />
   }
 
+  const displayedStudentCount =
+    loadingStudents || studentError ? classRoom.studentCount : studentTotal
+  const pageWindowSize = 5
+  const firstPageInWindow = Math.max(
+    1,
+    Math.min(studentPage - Math.floor(pageWindowSize / 2), studentTotalPages - pageWindowSize + 1),
+  )
+  const pageNumbers = Array.from(
+    { length: Math.min(pageWindowSize, studentTotalPages) },
+    (_, index) => firstPageInWindow + index,
+  )
+
   const handleUpload = async (file?: File) => {
     if (!file) return
     setLoadingStudents(true)
     setStudentError('')
     try {
-      const added = await uploadStudents(classRoom.id, file)
-      setStudents((current) => [...current, ...added])
+      await uploadStudents(classRoom.id, file)
+      await loadStudents(1)
     } catch (error) {
       setStudentError(messageFromError(error, '학생 파일 등록에 실패했습니다.'))
     } finally {
       setLoadingStudents(false)
+    }
+  }
+
+  const handleDeleteStudent = async (student: Student) => {
+    if (!window.confirm(`${student.name} 학생을 이 반에서 삭제할까요?`)) return
+    setStudentError('')
+    try {
+      await deleteStudent(classRoom.id, student.id)
+      await loadStudents(students.length === 1 ? Math.max(1, studentPage - 1) : studentPage)
+    } catch (error) {
+      setStudentError(messageFromError(error, '학생 삭제에 실패했습니다.'))
     }
   }
 
@@ -1143,7 +1353,7 @@ function ClassWorkspace({
             <h1>{classRoom.className}</h1>
             <p>
               {classRoom.year}년 {semesterLabel(classRoom.semester)} · 학생{' '}
-              {classRoom.studentCount}명
+              {displayedStudentCount}명
             </p>
           </div>
         </div>
@@ -1159,17 +1369,52 @@ function ClassWorkspace({
               <button className="primary-button" onClick={() => setStudentModal(true)} type="button"><Plus aria-hidden="true" /> 학생 추가</button>
             </div>
           </div>
-          <p className="student-help">양식 파일은 이름, 성별, 학생번호, 학생연락처, 보호자 이름·연락처·관계를 열 순서대로 작성해주세요.</p>
+          <div className="student-help-row">
+            <p className="student-help">양식 파일은 이름, 성별, 학생번호, 학생연락처, 보호자 이름·연락처·관계를 열 순서대로 작성해주세요.</p>
+            <label className="student-page-size">
+              <span>표시 수</span>
+              <select onChange={(event) => { setStudentPageSize(Number(event.target.value)); setStudentPage(1) }} value={studentPageSize}>
+                <option value={10}>10명</option>
+                <option value={20}>20명</option>
+                <option value={30}>30명</option>
+              </select>
+            </label>
+          </div>
           {studentError && <Feedback message={studentError} />}
           {loadingStudents ? <LoadingState /> : students.length === 0 ? (
             <EmptyState description="학생을 한 명씩 추가하거나 CSV·엑셀 양식으로 한 번에 등록할 수 있습니다." icon={<Users aria-hidden="true" />} title="등록된 학생이 없습니다" />
           ) : (
-            <div className="student-list">
-              {students.map((student) => <article className="student-row" key={student.id}><strong>{student.studentNo ? `${student.studentNo}번 ` : ''}{student.name}</strong><span>{[student.gender, student.studentPhone].filter(Boolean).join(' · ') || '학생 연락처 없음'}</span><small>{student.parentName ? `${student.parentRelationship || '보호자'} ${student.parentName} · ${student.parentPhone}` : '보호자 정보 없음'}</small></article>)}
-            </div>
+            <>
+              <div className="student-list">
+                {students.map((student) => (
+                  <article className="student-row" key={student.id}>
+                    <strong>{student.studentNo ? `${student.studentNo}번 ` : ''}{student.name}</strong>
+                    <span>{[student.gender, student.studentPhone].filter(Boolean).join(' · ') || '학생 연락처 없음'}</span>
+                    <small>{student.parentName ? `${student.parentRelationship || '보호자'} ${student.parentName} · ${student.parentPhone}` : '보호자 정보 없음'}</small>
+                    <div className="student-row-actions">
+                      <button aria-label={`${student.name} 학생 수정`} className="icon-button bordered" onClick={() => setEditingStudent(student)} title="학생 수정" type="button"><Pencil aria-hidden="true" /></button>
+                      <button aria-label={`${student.name} 학생 삭제`} className="icon-button bordered danger" onClick={() => void handleDeleteStudent(student)} title="학생 삭제" type="button"><Trash2 aria-hidden="true" /></button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="student-pagination">
+                <div className="student-pagination-meta">
+                  <span className="student-page-status">총 {studentTotal}명</span>
+                </div>
+                <div className="student-page-actions">
+                  <button aria-label="첫 페이지" className="icon-button bordered" disabled={studentPage <= 1} onClick={() => void loadStudents(1)} title="첫 페이지" type="button"><ChevronsLeft aria-hidden="true" /></button>
+                  <button aria-label="이전 페이지" className="icon-button bordered" disabled={studentPage <= 1} onClick={() => void loadStudents(studentPage - 1)} title="이전 페이지" type="button"><ChevronLeft aria-hidden="true" /></button>
+                  {pageNumbers.map((page) => <button aria-current={page === studentPage ? 'page' : undefined} className={`page-number ${page === studentPage ? 'active' : ''}`} key={page} onClick={() => void loadStudents(page)} type="button">{page}</button>)}
+                  <button aria-label="다음 페이지" className="icon-button bordered" disabled={studentPage >= studentTotalPages} onClick={() => void loadStudents(studentPage + 1)} title="다음 페이지" type="button"><ChevronRight aria-hidden="true" /></button>
+                  <button aria-label="마지막 페이지" className="icon-button bordered" disabled={studentPage >= studentTotalPages} onClick={() => void loadStudents(studentTotalPages)} title="마지막 페이지" type="button"><ChevronsRight aria-hidden="true" /></button>
+                </div>
+              </div>
+            </>
           )}
         </section>
-        {studentModal && <StudentModal classId={classRoom.id} onClose={() => setStudentModal(false)} onCreated={(student) => { setStudents((current) => [...current, student]); setStudentModal(false) }} />}
+        {studentModal && <StudentModal classId={classRoom.id} onClose={() => setStudentModal(false)} onCreated={() => { setStudentModal(false); void loadStudents(1) }} />}
+        {editingStudent && <StudentModal classId={classRoom.id} onClose={() => setEditingStudent(null)} onCreated={() => { setEditingStudent(null); void loadStudents(studentPage) }} student={editingStudent} />}
       </main>
     </AppShell>
   )
@@ -1179,29 +1424,47 @@ function StudentModal({
   classId,
   onClose,
   onCreated,
+  student,
 }: {
   classId: number
   onClose: () => void
   onCreated: (student: Student) => void
+  student?: Student
 }) {
-  const [name, setName] = useState('')
-  const [gender, setGender] = useState('')
-  const [studentNo, setStudentNo] = useState('')
-  const [studentPhone, setStudentPhone] = useState('')
-  const [parentName, setParentName] = useState('')
-  const [parentPhone, setParentPhone] = useState('')
-  const [relationship, setRelationship] = useState('')
+  const [name, setName] = useState(student?.name ?? '')
+  const [gender, setGender] = useState(student?.gender ?? '')
+  const [studentNo, setStudentNo] = useState(student?.studentNo?.toString() ?? '')
+  const [studentPhone, setStudentPhone] = useState(student?.studentPhone ?? '')
+  const [parentName, setParentName] = useState(student?.parentName ?? '')
+  const [parentPhone, setParentPhone] = useState(student?.parentPhone ?? '')
+  const [relationship, setRelationship] = useState(student?.parentRelationship ?? '')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!name.trim()) {
-      setError('학생 이름을 입력해주세요.')
+    const studentName = name.trim()
+    const studentPhoneValue = studentPhone.trim()
+    const guardianName = parentName.trim()
+    const guardianPhone = parentPhone.trim()
+    if (!studentName || !NAME_PATTERN.test(studentName)) {
+      setError('학생 이름은 한글 또는 영문만 입력해주세요.')
       return
     }
-    if ((parentName.trim() && !parentPhone.trim()) || (!parentName.trim() && parentPhone.trim())) {
+    if (studentPhoneValue && !MOBILE_PHONE_PATTERN.test(studentPhoneValue)) {
+      setError('학생 연락처는 010-0000-0000 형식으로 입력해주세요.')
+      return
+    }
+    if ((guardianName && !guardianPhone) || (!guardianName && guardianPhone)) {
       setError('보호자 이름과 연락처를 함께 입력해주세요.')
+      return
+    }
+    if (guardianName && !NAME_PATTERN.test(guardianName)) {
+      setError('보호자 이름은 한글 또는 영문만 입력해주세요.')
+      return
+    }
+    if (guardianPhone && !MOBILE_PHONE_PATTERN.test(guardianPhone)) {
+      setError('보호자 연락처는 010-0000-0000 형식으로 입력해주세요.')
       return
     }
     const parsedNo = studentNo.trim() ? Number(studentNo) : undefined
@@ -1212,23 +1475,36 @@ function StudentModal({
     setLoading(true)
     setError('')
     try {
-      onCreated(await createStudent({ classId, name: name.trim(), gender, studentNo: parsedNo, studentPhone: studentPhone.trim(), parentName: parentName.trim(), parentPhone: parentPhone.trim(), parentRelationship: relationship.trim() }))
+      const input = { classId, name: studentName, gender, studentNo: parsedNo, studentPhone: studentPhoneValue, parentName: guardianName, parentPhone: guardianPhone, parentRelationship: relationship.trim() }
+      onCreated(student ? await updateStudent({ ...input, id: student.id }) : await createStudent(input))
     } catch (submitError) {
-      setError(messageFromError(submitError, '학생 등록에 실패했습니다.'))
+      setError(messageFromError(submitError, student ? '학생 수정에 실패했습니다.' : '학생 등록에 실패했습니다.'))
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <Modal onClose={onClose} title="학생 추가">
+    <Modal onClose={onClose} title={student ? '학생 수정' : '학생 추가'}>
       <form className="modal-form" onSubmit={handleSubmit}>
-        <div className="form-grid"><Field autoFocus label="학생 이름" name="studentName" onChange={setName} value={name} /><label className="field"><span>성별 (선택)</span><select onChange={(event) => setGender(event.target.value)} value={gender}><option value="">선택 안 함</option><option value="남">남</option><option value="여">여</option></select></label></div>
-        <div className="form-grid"><Field label="학생 번호 (선택)" min="1" name="studentNo" onChange={setStudentNo} type="number" value={studentNo} /><Field label="학생 연락처 (선택)" name="studentPhone" onChange={setStudentPhone} placeholder="010-0000-0000" value={studentPhone} /></div>
-        <div className="form-grid"><Field label="보호자 이름 (선택)" name="parentName" onChange={setParentName} value={parentName} /><Field label="보호자 연락처 (선택)" name="parentPhone" onChange={setParentPhone} placeholder="010-0000-0000" value={parentPhone} /></div>
-        <Field label="학생과의 관계 (선택)" name="relationship" onChange={setRelationship} placeholder="예: 부, 모, 보호자" value={relationship} />
+        <div className="form-grid"><NameField autoFocus label="학생 이름" name="studentName" onChange={setName} value={name} /><label className="field"><span>성별 (선택)</span><select onChange={(event) => setGender(event.target.value)} value={gender}><option value="">선택 안 함</option><option value="남">남</option><option value="여">여</option></select></label></div>
+        <div className="form-grid"><NumberField label="학생 번호 (선택)" min="1" name="studentNo" onChange={setStudentNo} value={studentNo} /><PhoneField label="학생 연락처 (선택)" name="studentPhone" onChange={setStudentPhone} value={studentPhone} /></div>
+        <div className="form-grid"><NameField label="보호자 이름 (선택)" name="parentName" onChange={setParentName} value={parentName} /><PhoneField label="보호자 연락처 (선택)" name="parentPhone" onChange={setParentPhone} value={parentPhone} /></div>
+        <label className="field">
+          <span>학생과의 관계 (선택)</span>
+          <select onChange={(event) => setRelationship(event.target.value)} value={relationship}>
+            <option value="">선택 안 함</option>
+            <option value="부(父)">부(父)</option>
+            <option value="모(母)">모(母)</option>
+            <option value="조부(祖父)">조부(祖父)</option>
+            <option value="조모(祖母)">조모(祖母)</option>
+            <option value="형(兄)">형(兄)</option>
+            <option value="누나(姉)">누나(姉)</option>
+            <option value="기타">기타</option>
+          </select>
+        </label>
         {error && <Feedback message={error} />}
-        <ModalActions loading={loading} onClose={onClose} submitLabel="학생 등록" />
+        <ModalActions loading={loading} onClose={onClose} submitLabel={student ? '학생 수정' : '학생 등록'} />
       </form>
     </Modal>
   )
@@ -1324,6 +1600,65 @@ function Field({
       />
     </label>
   )
+}
+
+function NumberField({
+  onChange,
+  ...inputProps
+}: Omit<
+  React.ComponentProps<typeof Field>,
+  'type' | 'onChange'
+> & {
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field
+      {...inputProps}
+      inputMode="numeric"
+      onChange={(value) => onChange(value.replace(/\D/g, ''))}
+      pattern="[0-9]*"
+      type="text"
+    />
+  )
+}
+
+function NameField({
+  onChange,
+  ...inputProps
+}: React.ComponentProps<typeof Field>) {
+  return (
+    <Field
+      {...inputProps}
+      onChange={(value) => onChange(value.replace(/[^가-힣a-zA-Z\s]/g, ''))}
+      pattern="[가-힣a-zA-Z ]+"
+    />
+  )
+}
+
+function PhoneField({
+  onChange,
+  ...inputProps
+}: Omit<React.ComponentProps<typeof Field>, 'type' | 'onChange'> & {
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field
+      {...inputProps}
+      inputMode="numeric"
+      maxLength={13}
+      onChange={(value) => onChange(formatMobilePhone(value))}
+      pattern="010-[0-9]{4}-[0-9]{4}"
+      placeholder="010-0000-0000"
+      type="tel"
+    />
+  )
+}
+
+function formatMobilePhone(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, 11)
+  if (digits.length <= 3) return digits
+  if (digits.length <= 7) return `${digits.slice(0, 3)}-${digits.slice(3)}`
+  return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`
 }
 
 function ModalActions({
