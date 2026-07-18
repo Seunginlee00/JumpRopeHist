@@ -39,6 +39,7 @@ import {
   deleteStudent,
   downloadStudentTemplate,
   getClasses,
+	getAttendanceSheet,
   getJumpRopeTypes,
   getMySchools,
   getSchoolLevelSettings,
@@ -48,6 +49,7 @@ import {
   login,
   register,
   saveStudentRecords,
+	saveAttendance,
   uploadStudents,
   updateSchoolLevelSettings,
   updateStudent,
@@ -119,6 +121,15 @@ function App() {
         element={
           <ProtectedRoute session={session}>
             <RecordManagement session={session!} onLogout={handleLogout} />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/attendance" element={<ProtectedRoute session={session}><AttendanceChecklistWithBulk session={session!} onLogout={handleLogout} /></ProtectedRoute>} />
+      <Route
+        path="/record-history"
+        element={
+          <ProtectedRoute session={session}>
+            <RecordHistory session={session!} onLogout={handleLogout} />
           </ProtectedRoute>
         }
       />
@@ -555,6 +566,12 @@ function AppShell({
           <span className="nav-disabled">
             <BarChart3 aria-hidden="true" /> 통계 <small>준비 중</small>
           </span>
+          <NavLink to="/attendance">
+            <Users aria-hidden="true" /> 출석 체크
+          </NavLink>
+          <NavLink to="/record-history">
+            <Search aria-hidden="true" /> 기록 조회
+          </NavLink>
         </nav>
         <div className="sidebar-user">
           <div className="avatar">{session.user.name.slice(0, 1)}</div>
@@ -1100,6 +1117,123 @@ function ClassModal({
   )
 }
 
+function AttendanceChecklistWithBulk({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
+  const [classes, setClasses] = useState<ClassRoom[]>([]); const [classId, setClassId] = useState(0); const [reportDate, setReportDate] = useState(todayDate)
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; isPresent: boolean }>>([]); const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState('')
+  useEffect(() => { void getClasses().then((items) => { setClasses(items); setClassId(items[0]?.id ?? 0) }).catch((err) => setError(messageFromError(err, '반을 불러오지 못했습니다.'))).finally(() => setLoading(false)) }, [])
+  useEffect(() => { if (!classId || !reportDate) return; setLoading(true); void getAttendanceSheet(classId, reportDate).then((sheet) => setRecords(sheet.records.map(({ studentInfoId, studentNo, name, isPresent }) => ({ studentInfoId, studentNo, name, isPresent })))).catch((err) => setError(messageFromError(err, '출석 정보를 불러오지 못했습니다.'))).finally(() => setLoading(false)) }, [classId, reportDate])
+  const save = async () => { setSaving(true); try { await saveAttendance({ classId, reportDate, records: records.map((record) => ({ studentInfoId: record.studentInfoId, isPresent: record.isPresent })) }); setMessage('출석을 저장했습니다.') } catch (err) { setError(messageFromError(err, '출석 저장에 실패했습니다.')) } finally { setSaving(false) } }
+  const setAll = (isPresent: boolean) => setRecords((current) => current.map((record) => ({ ...record, isPresent })))
+  return <AppShell session={session} onLogout={onLogout}><main className="page"><div className="page-heading"><div><p className="eyebrow">수업 출석</p><h1>출석 체크</h1><p>전체 처리 후 학생별로 다시 조정할 수 있습니다.</p></div></div><section className="record-panel"><div className="record-controls"><label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label><label className="field"><span>수업 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label></div>{error && <Feedback message={error} />}{message && <Feedback message={message} success />}{loading ? <LoadingState /> : <><div className="attendance-bulk-actions"><button className="secondary-button" onClick={() => setAll(true)} type="button">전체 출석</button><button className="secondary-button" onClick={() => setAll(false)} type="button">전체 결석</button></div><div className="attendance-check-list">{records.map((record) => <label className="attendance-check-row" key={record.studentInfoId}><input checked={record.isPresent} onChange={(event) => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, isPresent: event.target.checked } : item))} type="checkbox" /><span>{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span><strong>{record.isPresent ? '출석' : '결석'}</strong></label>)}</div><div className="record-save-bar"><span>체크하면 출석, 해제하면 결석으로 저장됩니다.</span><button className="primary-button" disabled={saving} onClick={() => void save()} type="button">{saving ? <Spinner /> : '출석 저장'}</button></div></>}</section></main></AppShell>
+}
+
+function AttendanceChecklist({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
+  const [classes, setClasses] = useState<ClassRoom[]>([])
+  const [classId, setClassId] = useState(0)
+  const [reportDate, setReportDate] = useState(todayDate)
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; isPresent: boolean }>>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => { void getClasses().then((items) => { setClasses(items); setClassId(items[0]?.id ?? 0) }).catch((err) => setError(messageFromError(err, '반을 불러오지 못했습니다.'))).finally(() => setLoading(false)) }, [])
+  useEffect(() => {
+    if (!classId || !reportDate) return
+    setLoading(true); setError('')
+    void getAttendanceSheet(classId, reportDate).then((sheet) => setRecords(sheet.records.map(({ studentInfoId, studentNo, name, isPresent }) => ({ studentInfoId, studentNo, name, isPresent })))).catch((err) => setError(messageFromError(err, '출석 정보를 불러오지 못했습니다.'))).finally(() => setLoading(false))
+  }, [classId, reportDate])
+  const save = async () => { setSaving(true); setError(''); try { await saveAttendance({ classId, reportDate, records: records.map((record) => ({ studentInfoId: record.studentInfoId, isPresent: record.isPresent })) }); setMessage('출석을 저장했습니다.') } catch (err) { setError(messageFromError(err, '출석 저장에 실패했습니다.')) } finally { setSaving(false) } }
+
+  return <AppShell session={session} onLogout={onLogout}><main className="page"><div className="page-heading"><div><p className="eyebrow">수업 출석</p><h1>출석 체크</h1><p>반을 선택한 뒤, 출석한 학생만 체크하세요.</p></div></div><section className="record-panel"><div className="record-controls"><label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label><label className="field"><span>수업 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label></div>{error && <Feedback message={error} />}{message && <Feedback message={message} success />}{loading ? <LoadingState /> : <><div className="attendance-check-list">{records.map((record) => <label className="attendance-check-row" key={record.studentInfoId}><input checked={record.isPresent} onChange={(event) => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, isPresent: event.target.checked } : item))} type="checkbox" /><span>{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span><strong>{record.isPresent ? '출석' : '결석'}</strong></label>)}</div><div className="record-save-bar"><span>체크하면 출석, 해제하면 결석으로 저장됩니다.</span><button className="primary-button" disabled={saving} onClick={() => void save()} type="button">{saving ? <Spinner /> : '출석 저장'}</button></div></>}</section></main></AppShell>
+}
+
+void AttendanceChecklist
+
+function AttendanceManagement({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
+  const [classes, setClasses] = useState<ClassRoom[]>([])
+  const [classId, setClassId] = useState(0)
+  const [reportDate, setReportDate] = useState(todayDate)
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; isPresent: boolean }>>([])
+  const [selectedAbsent, setSelectedAbsent] = useState<number[]>([])
+  const [selectedPresent, setSelectedPresent] = useState<number[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => { void getClasses().then((items) => { setClasses(items); setClassId(items[0]?.id ?? 0) }).catch((err) => setError(messageFromError(err, '반을 불러오지 못했습니다.'))).finally(() => setLoading(false)) }, [])
+  useEffect(() => {
+    if (!classId || !reportDate) return
+    setLoading(true); setError('')
+    void getAttendanceSheet(classId, reportDate).then((sheet) => setRecords(sheet.records.map(({ studentInfoId, studentNo, name, isPresent }) => ({ studentInfoId, studentNo, name, isPresent })))).catch((err) => setError(messageFromError(err, '출석 정보를 불러오지 못했습니다.'))).finally(() => setLoading(false))
+  }, [classId, reportDate])
+  const move = (ids: number[], isPresent: boolean) => { const chosen = new Set(ids); setRecords((current) => current.map((record) => chosen.has(record.studentInfoId) ? { ...record, isPresent } : record)); setSelectedAbsent([]); setSelectedPresent([]) }
+  const toggle = (id: number, present: boolean) => { const setter = present ? setSelectedPresent : setSelectedAbsent; setter((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]) }
+  const save = async () => { setSaving(true); setError(''); try { await saveAttendance({ classId, reportDate, records: records.map((record) => ({ studentInfoId: record.studentInfoId, isPresent: record.isPresent })) }); setMessage('출석을 저장했습니다.') } catch (err) { setError(messageFromError(err, '출석 저장에 실패했습니다.')) } finally { setSaving(false) } }
+  const list = (present: boolean, selected: number[]) => records.filter((record) => record.isPresent === present).map((record) => <button className={selected.includes(record.studentInfoId) ? 'attendance-item selected' : 'attendance-item'} key={record.studentInfoId} onClick={() => toggle(record.studentInfoId, present)} type="button">{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</button>)
+
+  return <AppShell session={session} onLogout={onLogout}><main className="page"><div className="page-heading"><div><p className="eyebrow">수업 출석</p><h1>출석 체크</h1><p>오늘 수업에 참여한 학생을 선택하고 저장합니다.</p></div></div><section className="record-panel"><div className="record-controls"><label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label><label className="field"><span>수업 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label></div>{error && <Feedback message={error} />}{message && <Feedback message={message} success />}{loading ? <LoadingState /> : <><div className="attendance-picker"><div className="attendance-column"><strong>결석 학생</strong><div className="attendance-list">{list(false, selectedAbsent)}</div></div><div className="attendance-actions"><button disabled={!selectedAbsent.length} onClick={() => move(selectedAbsent, true)} type="button">&gt;</button><button disabled={!selectedPresent.length} onClick={() => move(selectedPresent, false)} type="button">&lt;</button></div><div className="attendance-column"><strong>오늘 참여 학생</strong><div className="attendance-list">{list(true, selectedPresent)}</div></div></div><div className="record-save-bar"><span>여러 명을 선택해 한 번에 이동할 수 있습니다.</span><button className="primary-button" disabled={saving} onClick={() => void save()} type="button">{saving ? <Spinner /> : '출석 저장'}</button></div></>}</section></main></AppShell>
+}
+
+void AttendanceManagement
+
+function RecordHistory({
+  session,
+  onLogout,
+}: {
+  session: AuthSession
+  onLogout: () => void
+}) {
+  const [classes, setClasses] = useState<ClassRoom[]>([])
+  const [types, setTypes] = useState<Array<{ id: number; name: string }>>([])
+  const [classId, setClassId] = useState(0)
+  const [jumpRopeTypeId, setJumpRopeTypeId] = useState(0)
+  const [reportDate, setReportDate] = useState(todayDate)
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; isPresent: boolean; count?: number }>>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    void Promise.all([getClasses(), getJumpRopeTypes()]).then(([loadedClasses, loadedTypes]) => {
+      setClasses(loadedClasses)
+      setTypes(loadedTypes)
+      setClassId(loadedClasses[0]?.id ?? 0)
+      setJumpRopeTypeId(loadedTypes[0]?.id ?? 0)
+    }).catch((loadError) => setError(messageFromError(loadError, '조회 조건을 불러오지 못했습니다.'))).finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => {
+    if (!classId || !jumpRopeTypeId || !reportDate) return
+    setLoading(true)
+    setError('')
+    void getStudentRecordSheet(classId, reportDate, jumpRopeTypeId).then((sheet) => {
+      setRecords(sheet.records.map((record) => ({ ...record, count: record.typeCount })))
+    }).catch((loadError) => setError(messageFromError(loadError, '저장된 기록을 불러오지 못했습니다.'))).finally(() => setLoading(false))
+  }, [classId, jumpRopeTypeId, reportDate])
+
+  return (
+    <AppShell session={session} onLogout={onLogout}>
+      <main className="page">
+        <div className="page-heading"><div><p className="eyebrow">수행 기록</p><h1>기록 조회</h1><p>저장된 수업 기록을 읽기 전용으로 확인합니다.</p></div></div>
+        <section className="record-panel">
+          <div className="record-controls">
+            <label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((classRoom) => <option key={classRoom.id} value={classRoom.id}>{classRoom.className}</option>)}</select></label>
+            <label className="field"><span>기록 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label>
+            <label className="field"><span>줄넘기 종목</span><select onChange={(event) => setJumpRopeTypeId(Number(event.target.value))} value={jumpRopeTypeId}>{types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
+          </div>
+          {error && <Feedback message={error} />}
+          {loading ? <LoadingState /> : records.length === 0 ? <EmptyState description="선택한 반에 등록된 학생이 없습니다." icon={<Users aria-hidden="true" />} title="학생이 없습니다" /> : (
+            <div className="record-list record-history-list">
+              {records.map((record) => <div className="record-row" key={record.studentInfoId}><span className="record-student">{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span><strong>{record.isPresent ? (record.count === undefined ? '미입력' : `${record.count}회`) : '결석'}</strong></div>)}
+            </div>
+          )}
+        </section>
+      </main>
+    </AppShell>
+  )
+}
+
 function RecordManagement({
   session,
   onLogout,
@@ -1112,7 +1246,10 @@ function RecordManagement({
   const [classId, setClassId] = useState(0)
   const [jumpRopeTypeId, setJumpRopeTypeId] = useState(0)
   const [reportDate, setReportDate] = useState(todayDate)
-  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; count: string }>>([])
+  const [records, setRecords] = useState<Array<{ studentInfoId: number; studentNo?: number; name: string; isPresent: boolean; count: string }>>([])
+	const [selectedAbsentStudentIds, setSelectedAbsentStudentIds] = useState<number[]>([])
+	const [selectedPresentStudentIds, setSelectedPresentStudentIds] = useState<number[]>([])
+	const [activePresentStudentId, setActivePresentStudentId] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -1149,8 +1286,12 @@ function RecordManagement({
           studentInfoId: record.studentInfoId,
           studentNo: record.studentNo,
           name: record.name,
+			isPresent: record.isPresent,
           count: record.typeCount?.toString() ?? '',
         })))
+		setActivePresentStudentId(sheet.records.find((record) => record.isPresent)?.studentInfoId ?? 0)
+		setSelectedAbsentStudentIds([])
+		setSelectedPresentStudentIds([])
       } catch (loadError) {
         setError(messageFromError(loadError, '학생 기록을 불러오지 못했습니다.'))
       } finally {
@@ -1159,6 +1300,23 @@ function RecordManagement({
     }
     void loadRecords()
   }, [classId, jumpRopeTypeId, reportDate])
+
+  const moveStudents = (studentInfoIds: number[], isPresent: boolean) => {
+    if (studentInfoIds.length === 0) return
+    const selectedIds = new Set(studentInfoIds)
+    setRecords((current) => current.map((record) => (
+      selectedIds.has(record.studentInfoId) ? { ...record, isPresent } : record
+    )))
+    if (isPresent) {
+      setActivePresentStudentId(studentInfoIds[0])
+      setSelectedPresentStudentIds([])
+      setSelectedAbsentStudentIds([])
+    } else {
+      if (selectedIds.has(activePresentStudentId)) setActivePresentStudentId(0)
+      setSelectedAbsentStudentIds([])
+      setSelectedPresentStudentIds([])
+    }
+  }
 
   const saveRecords = async () => {
     if (!classId || !jumpRopeTypeId) return
@@ -1172,6 +1330,7 @@ function RecordManagement({
         jumpRopeTypeId,
         records: records.map((record) => ({
           studentInfoId: record.studentInfoId,
+			isPresent: record.isPresent,
           ...(record.count === '' ? {} : { typeCount: Number(record.count) }),
         })),
       })
@@ -1179,6 +1338,7 @@ function RecordManagement({
         studentInfoId: record.studentInfoId,
         studentNo: record.studentNo,
         name: record.name,
+		isPresent: record.isPresent,
         count: record.typeCount?.toString() ?? '',
       })))
       setMessage('학생 기록을 저장했습니다.')
@@ -1226,8 +1386,34 @@ function RecordManagement({
             <EmptyState description="이 반에 학생을 등록하면 기록을 입력할 수 있습니다." icon={<Users aria-hidden="true" />} title="등록된 학생이 없습니다" />
           ) : (
             <>
+              <div className="attendance-picker" hidden>
+                <div className="attendance-column">
+                  <strong>전체 학생</strong>
+                  <div className="attendance-list">
+                    {records.filter((record) => !record.isPresent).map((record) => (
+                      <button className={selectedAbsentStudentIds.includes(record.studentInfoId) ? 'attendance-item selected' : 'attendance-item'} key={record.studentInfoId} onClick={() => setSelectedAbsentStudentIds((current) => current.includes(record.studentInfoId) ? current.filter((id) => id !== record.studentInfoId) : [...current, record.studentInfoId])} type="button">
+                        {record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="attendance-actions">
+                  <button aria-label="참여 학생으로 이동" disabled={selectedAbsentStudentIds.length === 0} onClick={() => moveStudents(selectedAbsentStudentIds, true)} type="button">&gt;</button>
+                  <button aria-label="전체 학생으로 이동" disabled={selectedPresentStudentIds.length === 0} onClick={() => moveStudents(selectedPresentStudentIds, false)} type="button">&lt;</button>
+                </div>
+                <div className="attendance-column">
+                  <strong>오늘 참여 학생</strong>
+                  <div className="attendance-list">
+                    {records.filter((record) => record.isPresent).map((record) => (
+                      <button className={selectedPresentStudentIds.includes(record.studentInfoId) ? 'attendance-item selected' : 'attendance-item'} key={record.studentInfoId} onClick={() => { setActivePresentStudentId(record.studentInfoId); setSelectedPresentStudentIds((current) => current.includes(record.studentInfoId) ? current.filter((id) => id !== record.studentInfoId) : [...current, record.studentInfoId]) }} type="button">
+                        {record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
               <div className="record-list">
-                {records.map((record) => (
+                {records.filter((record) => record.isPresent && record.studentInfoId === activePresentStudentId).map((record) => (
                   <label className="record-row" key={record.studentInfoId}>
                     <span className="record-student">{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span>
                     <input aria-label={`${record.name} 학생 횟수`} inputMode="numeric" min="0" onChange={(event) => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, count: event.target.value.replace(/\D/g, '') } : item))} placeholder="횟수 입력" type="text" value={record.count} />

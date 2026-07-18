@@ -79,5 +79,11 @@ func SetupRoutes(r *gin.Engine) {
 			studentLogs.GET("", studentLogController.GetSheet)
 			studentLogs.PUT("/bulk", studentLogController.SaveBulk)
 		}
+
+		attendances := v1.Group("/attendances")
+		{
+			attendances.GET("", studentLogController.GetAttendance)
+			attendances.PUT("/bulk", studentLogController.SaveAttendance)
+		}
 	}
 }

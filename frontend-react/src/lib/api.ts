@@ -326,6 +326,7 @@ type RawRecord = {
   student_id: number
   student_no?: number
   name: string
+  is_present: boolean
   type_count?: number
 }
 
@@ -346,6 +347,7 @@ function mapRecordSheet(sheet: RawRecordSheet): RecordSheet {
       studentId: record.student_id,
       studentNo: record.student_no,
       name: record.name,
+      isPresent: record.is_present,
       typeCount: record.type_count,
     })),
   }
@@ -373,11 +375,32 @@ export async function getStudentRecordSheet(
   return mapRecordSheet(data)
 }
 
+export async function getAttendanceSheet(classId: number, reportDate: string): Promise<RecordSheet> {
+  const data = await request<RawRecordSheet>(`/api/v1/attendances?class_id=${classId}&report_date=${reportDate}`, {}, true)
+  return mapRecordSheet(data)
+}
+
+export async function saveAttendance(input: {
+  classId: number
+  reportDate: string
+  records: Array<{ studentInfoId: number; isPresent: boolean }>
+}): Promise<RecordSheet> {
+  const data = await request<RawRecordSheet>('/api/v1/attendances/bulk', {
+    method: 'PUT',
+    body: JSON.stringify({
+      class_id: input.classId,
+      report_date: input.reportDate,
+      records: input.records.map((record) => ({ student_info_id: record.studentInfoId, is_present: record.isPresent })),
+    }),
+  }, true)
+  return mapRecordSheet(data)
+}
+
 export async function saveStudentRecords(input: {
   classId: number
   reportDate: string
   jumpRopeTypeId: number
-  records: Array<{ studentInfoId: number; typeCount?: number }>
+  records: Array<{ studentInfoId: number; isPresent: boolean; typeCount?: number }>
 }): Promise<RecordSheet> {
   const data = await request<RawRecordSheet>('/api/v1/student-logs/bulk', {
     method: 'PUT',
@@ -387,6 +410,7 @@ export async function saveStudentRecords(input: {
       jump_rope_type_id: input.jumpRopeTypeId,
       records: input.records.map((record) => ({
         student_info_id: record.studentInfoId,
+        is_present: record.isPresent,
         ...(record.typeCount !== undefined ? { type_count: record.typeCount } : {}),
       })),
     }),

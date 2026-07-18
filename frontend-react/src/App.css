@@ -926,6 +926,23 @@
 .record-panel { margin-top: 28px; padding: 22px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .record-controls { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .7fr) minmax(180px, 1fr); gap: 12px; }
 .record-list { display: grid; gap: 8px; margin-top: 18px; }
+.record-history-list .record-row { grid-template-columns: minmax(0, 1fr) auto; }
+.record-history-list .record-row strong { color: var(--green); }
+.attendance-picker { display: grid; grid-template-columns: minmax(0, 1fr) 52px minmax(0, 1fr); gap: 12px; margin-top: 18px; }
+.attendance-check-list { display: grid; gap: 8px; margin-top: 18px; }
+.attendance-bulk-actions { display: flex; gap: 8px; margin-top: 18px; }
+.attendance-check-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.attendance-check-row input { width: 18px; height: 18px; accent-color: var(--green); }
+.attendance-check-row strong { color: var(--muted); font-size: 14px; }
+.attendance-check-row:has(input:checked) { border-color: #9bcdb8; background: #e9f6ef; }
+.attendance-check-row:has(input:checked) strong { color: var(--green); }
+.attendance-column { display: grid; gap: 8px; min-width: 0; }
+.attendance-list { display: grid; gap: 6px; min-height: 120px; max-height: 250px; overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 7px; background: #fbfdfc; }
+.attendance-item { min-height: 36px; padding: 0 10px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.attendance-item:hover, .attendance-item.selected { border-color: #9bcdb8; background: #e9f6ef; }
+.attendance-actions { display: grid; align-content: center; gap: 8px; }
+.attendance-actions button { min-height: 36px; border: 1px solid var(--green); border-radius: 6px; background: var(--green); color: white; font-weight: 700; cursor: pointer; }
+.attendance-actions button:disabled { cursor: not-allowed; opacity: .45; }
 .record-row { display: grid; grid-template-columns: minmax(0, 1fr) 128px 18px; align-items: center; gap: 10px; min-height: 54px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; }
 .record-student { font-weight: 750; }
 .record-row input { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; text-align: right; font: inherit; font-weight: 700; }

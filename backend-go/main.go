@@ -41,6 +41,7 @@ func main() {
 		&models.JumpRopeType{},
 		&models.Lessons{},
 		&models.StudentLog{},
+		&models.StudentAttendance{},
 		&models.Classes{},
 		&models.UserSchools{},
 	); err != nil {

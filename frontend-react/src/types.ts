@@ -81,6 +81,7 @@ export interface StudentRecord {
   studentId: number
   studentNo?: number
   name: string
+  isPresent: boolean
   typeCount?: number
 }
 
