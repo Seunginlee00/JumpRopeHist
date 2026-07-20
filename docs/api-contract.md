@@ -162,6 +162,19 @@ DB 문서에는 `Lessons`가 유사한 역할을 합니다.
 | GET | `/api/user/records` | 내 기록 조회 | User |
 | GET | `/api/user/records/:date` | 날짜별 기록 조회 | User |
 
+## 통계
+
+통계 API는 선택한 반, 줄넘기 종목, 기간을 기준으로 `student_logs`를 집계합니다. 결석 또는 횟수가 입력되지 않은 학생은 기록 집계에서 제외합니다.
+
+| Method | Path | 목적 | 인증 |
+|---|---|---|---|
+| GET | `/api/v1/statistics/class` | 반 전체 통계와 학생별 요약 조회 | 필요 |
+| GET | `/api/v1/statistics/student` | 특정 학생의 기간별 통계 조회 | 필요 |
+
+공통 쿼리: `class_id`, `jump_rope_type_id`, `start_date`, `end_date` (`YYYY-MM-DD`)
+
+학생 개별 조회에는 `student_info_id`를 추가합니다. 반 전체 응답은 반 평균, 최고 기록, 기록 학생 수, 날짜별 평균 추이와 모든 학생의 요약을 포함합니다. 학생 개별 응답은 선택 학생의 최고·평균·최근 기록·첫 기록 대비 변화와 날짜별 추이를 포함합니다.
+
 ## 에러 형식
 
 권장 에러 응답:

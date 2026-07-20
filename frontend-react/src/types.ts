@@ -91,3 +91,44 @@ export interface RecordSheet {
   jumpRopeTypeId: number
   records: StudentRecord[]
 }
+
+export interface StatisticsTrendPoint {
+  date: string
+  averageCount: number
+  recordCount: number
+  studentCount: number
+  typeCount?: number
+}
+
+export interface StatisticsStudent {
+  studentInfoId: number
+  studentNo?: number
+  name: string
+  bestCount?: number
+  averageCount?: number
+  latestCount?: number
+  changeCount?: number
+  recordCount: number
+}
+
+export interface ClassStatistics {
+  classId: number
+  jumpRopeTypeId: number
+  startDate: string
+  endDate: string
+  averageCount?: number
+  highestCount?: number
+  recordedStudents: number
+  totalStudents: number
+  trend: StatisticsTrendPoint[]
+  students: StatisticsStudent[]
+}
+
+export interface StudentStatistics {
+  classId: number
+  jumpRopeTypeId: number
+  startDate: string
+  endDate: string
+  student: StatisticsStudent
+  trend: StatisticsTrendPoint[]
+}

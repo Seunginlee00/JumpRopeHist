@@ -1,6 +1,7 @@
 import type { User } from '../types'
 
 const SESSION_KEY = 'jump-rope-hist-session'
+export const SESSION_EXPIRED_EVENT = 'jump-rope-hist-session-expired'
 
 export interface AuthSession {
   token: string
@@ -23,4 +24,9 @@ export function saveSession(session: AuthSession) {
 
 export function clearSession() {
   localStorage.removeItem(SESSION_KEY)
+}
+
+export function expireSession() {
+  clearSession()
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
 }

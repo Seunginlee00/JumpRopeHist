@@ -80,6 +80,12 @@ func SetupRoutes(r *gin.Engine) {
 			studentLogs.PUT("/bulk", studentLogController.SaveBulk)
 		}
 
+		statistics := v1.Group("/statistics")
+		{
+			statistics.GET("/class", studentLogController.GetClassStatistics)
+			statistics.GET("/student", studentLogController.GetStudentStatistics)
+		}
+
 		attendances := v1.Group("/attendances")
 		{
 			attendances.GET("", studentLogController.GetAttendance)

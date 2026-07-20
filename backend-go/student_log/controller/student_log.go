@@ -2,6 +2,7 @@ package controller
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"time"
 
@@ -57,6 +58,54 @@ type studentRow struct {
 	Name          string `gorm:"column:name"`
 }
 
+type statisticsParameters struct {
+	ClassID        uint
+	JumpRopeTypeID uint
+	StartDate      time.Time
+	EndDate        time.Time
+}
+
+type statisticsStudentResponse struct {
+	StudentInfoID uint     `json:"student_info_id"`
+	StudentNo     *int     `json:"student_no,omitempty"`
+	Name          string   `json:"name"`
+	BestCount     *int     `json:"best_count,omitempty"`
+	AverageCount  *float64 `json:"average_count,omitempty"`
+	LatestCount   *int     `json:"latest_count,omitempty"`
+	ChangeCount   *int     `json:"change_count,omitempty"`
+	RecordCount   int      `json:"record_count"`
+}
+
+type statisticsTrendPoint struct {
+	Date         string  `json:"date"`
+	AverageCount float64 `json:"average_count"`
+	RecordCount  int     `json:"record_count"`
+	StudentCount int     `json:"student_count"`
+	TypeCount    *int    `json:"type_count,omitempty"`
+}
+
+type classStatisticsResponse struct {
+	ClassID          uint                        `json:"class_id"`
+	JumpRopeTypeID   uint                        `json:"jump_rope_type_id"`
+	StartDate        string                      `json:"start_date"`
+	EndDate          string                      `json:"end_date"`
+	AverageCount     *float64                    `json:"average_count,omitempty"`
+	HighestCount     *int                        `json:"highest_count,omitempty"`
+	RecordedStudents int                         `json:"recorded_students"`
+	TotalStudents    int                         `json:"total_students"`
+	Trend            []statisticsTrendPoint      `json:"trend"`
+	Students         []statisticsStudentResponse `json:"students"`
+}
+
+type studentStatisticsResponse struct {
+	ClassID        uint                      `json:"class_id"`
+	JumpRopeTypeID uint                      `json:"jump_rope_type_id"`
+	StartDate      string                    `json:"start_date"`
+	EndDate        string                    `json:"end_date"`
+	Student        statisticsStudentResponse `json:"student"`
+	Trend          []statisticsTrendPoint    `json:"trend"`
+}
+
 // GetSheet returns every student in a class with their record for one date and exercise type.
 // GET /api/v1/student-logs?class_id=1&report_date=2026-07-18&jump_rope_type_id=1
 func GetSheet(c *gin.Context) {
@@ -80,6 +129,83 @@ func GetSheet(c *gin.Context) {
 		return
 	}
 	utils.OK(c, "학생 기록 조회 성공", sheet)
+}
+
+// GetClassStatistics returns period statistics for every student in one class.
+// GET /api/v1/statistics/class?class_id=1&jump_rope_type_id=1&start_date=2026-07-01&end_date=2026-07-31
+func GetClassStatistics(c *gin.Context) {
+	params, err := parseStatisticsParameters(c)
+	if err != nil {
+		utils.BadRequest(c, err.Error())
+		return
+	}
+	if err := ensureOwnedClass(c, params.ClassID); err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
+	if err := ensureJumpRopeType(params.JumpRopeTypeID); err != nil {
+		utils.BadRequest(c, err.Error())
+		return
+	}
+
+	students, logs, err := statisticsData(params)
+	if err != nil {
+		utils.InternalError(c, "반 통계를 조회하지 못했습니다")
+		return
+	}
+	utils.OK(c, "반 통계 조회 성공", buildClassStatistics(params, students, logs))
+}
+
+// GetStudentStatistics returns period statistics for one student in a class.
+// GET /api/v1/statistics/student?class_id=1&student_info_id=1&jump_rope_type_id=1&start_date=2026-07-01&end_date=2026-07-31
+func GetStudentStatistics(c *gin.Context) {
+	params, err := parseStatisticsParameters(c)
+	if err != nil {
+		utils.BadRequest(c, err.Error())
+		return
+	}
+	studentInfoID, err := parsePositiveUint(c.Query("student_info_id"), "student_info_id가 필요합니다")
+	if err != nil {
+		utils.BadRequest(c, err.Error())
+		return
+	}
+	if err := ensureOwnedClass(c, params.ClassID); err != nil {
+		utils.Forbidden(c, err.Error())
+		return
+	}
+	if err := ensureJumpRopeType(params.JumpRopeTypeID); err != nil {
+		utils.BadRequest(c, err.Error())
+		return
+	}
+
+	students, logs, err := statisticsData(params)
+	if err != nil {
+		utils.InternalError(c, "학생 통계를 조회하지 못했습니다")
+		return
+	}
+	var target *studentRow
+	for index := range students {
+		if students[index].StudentInfoID == studentInfoID {
+			target = &students[index]
+			break
+		}
+	}
+	if target == nil {
+		utils.NotFound(c, "선택한 반에 속한 학생을 찾을 수 없습니다")
+		return
+	}
+
+	studentLogs := make([]models.StudentLog, 0)
+	for _, log := range logs {
+		if log.StudentInfoID == studentInfoID {
+			studentLogs = append(studentLogs, log)
+		}
+	}
+	utils.OK(c, "학생 통계 조회 성공", studentStatisticsResponse{
+		ClassID: params.ClassID, JumpRopeTypeID: params.JumpRopeTypeID,
+		StartDate: params.StartDate.Format(reportDateLayout), EndDate: params.EndDate.Format(reportDateLayout),
+		Student: buildStatisticsStudent(*target, studentLogs), Trend: buildStudentTrend(studentLogs),
+	})
 }
 
 // GetAttendance returns the attendance sheet for one class and date.
@@ -334,6 +460,154 @@ func ensureStudentsInClass(classID uint, studentIDs map[uint]struct{}) error {
 		return fmt.Errorf("선택한 반에 속하지 않는 학생이 있습니다")
 	}
 	return nil
+}
+
+func parseStatisticsParameters(c *gin.Context) (statisticsParameters, error) {
+	classID, err := parsePositiveUint(c.Query("class_id"), "class_id가 필요합니다")
+	if err != nil {
+		return statisticsParameters{}, err
+	}
+	jumpRopeTypeID, err := parsePositiveUint(c.Query("jump_rope_type_id"), "jump_rope_type_id가 필요합니다")
+	if err != nil {
+		return statisticsParameters{}, err
+	}
+	startDate, err := parseReportDate(c.Query("start_date"))
+	if err != nil {
+		return statisticsParameters{}, fmt.Errorf("시작 날짜: %w", err)
+	}
+	endDate, err := parseReportDate(c.Query("end_date"))
+	if err != nil {
+		return statisticsParameters{}, fmt.Errorf("종료 날짜: %w", err)
+	}
+	if endDate.Before(startDate) {
+		return statisticsParameters{}, fmt.Errorf("종료 날짜는 시작 날짜보다 빠를 수 없습니다")
+	}
+	return statisticsParameters{ClassID: classID, JumpRopeTypeID: jumpRopeTypeID, StartDate: startDate, EndDate: endDate}, nil
+}
+
+func parsePositiveUint(value string, requiredMessage string) (uint, error) {
+	parsed, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || parsed == 0 {
+		return 0, fmt.Errorf("%s", requiredMessage)
+	}
+	return uint(parsed), nil
+}
+
+func statisticsData(params statisticsParameters) ([]studentRow, []models.StudentLog, error) {
+	var students []studentRow
+	if err := config.DB.Table("student_infos").
+		Select("student_infos.idx AS student_info_id, student_infos.student_id, student_infos.student_no, students.name").
+		Joins("JOIN students ON students.idx = student_infos.student_id").
+		Where("student_infos.class_id = ?", params.ClassID).
+		Order("student_infos.student_no ASC NULLS LAST, student_infos.enrollment_order ASC").
+		Find(&students).Error; err != nil {
+		return nil, nil, err
+	}
+	if len(students) == 0 {
+		return students, []models.StudentLog{}, nil
+	}
+	studentInfoIDs := make([]uint, 0, len(students))
+	for _, student := range students {
+		studentInfoIDs = append(studentInfoIDs, student.StudentInfoID)
+	}
+	var logs []models.StudentLog
+	if err := config.DB.Where("student_info_id IN ? AND jump_rope_type_id = ? AND report_date >= ? AND report_date < ?", studentInfoIDs, params.JumpRopeTypeID, params.StartDate, params.EndDate.AddDate(0, 0, 1)).
+		Order("report_date ASC, idx ASC").Find(&logs).Error; err != nil {
+		return nil, nil, err
+	}
+	return students, logs, nil
+}
+
+func buildClassStatistics(params statisticsParameters, students []studentRow, logs []models.StudentLog) classStatisticsResponse {
+	logsByStudent := make(map[uint][]models.StudentLog, len(students))
+	for _, log := range logs {
+		logsByStudent[log.StudentInfoID] = append(logsByStudent[log.StudentInfoID], log)
+	}
+	response := classStatisticsResponse{
+		ClassID: params.ClassID, JumpRopeTypeID: params.JumpRopeTypeID,
+		StartDate: params.StartDate.Format(reportDateLayout), EndDate: params.EndDate.Format(reportDateLayout),
+		TotalStudents: len(students), Trend: buildClassTrend(logs), Students: make([]statisticsStudentResponse, 0, len(students)),
+	}
+	if len(logs) > 0 {
+		total := 0
+		highest := logs[0].TypeCount
+		for _, log := range logs {
+			total += log.TypeCount
+			if log.TypeCount > highest {
+				highest = log.TypeCount
+			}
+		}
+		average := float64(total) / float64(len(logs))
+		response.AverageCount = &average
+		response.HighestCount = &highest
+	}
+	for _, student := range students {
+		studentStatistics := buildStatisticsStudent(student, logsByStudent[student.StudentInfoID])
+		if studentStatistics.RecordCount > 0 {
+			response.RecordedStudents++
+		}
+		response.Students = append(response.Students, studentStatistics)
+	}
+	return response
+}
+
+func buildStatisticsStudent(student studentRow, logs []models.StudentLog) statisticsStudentResponse {
+	response := statisticsStudentResponse{StudentInfoID: student.StudentInfoID, StudentNo: student.StudentNo, Name: student.Name, RecordCount: len(logs)}
+	if len(logs) == 0 {
+		return response
+	}
+	sort.Slice(logs, func(i, j int) bool { return logs[i].ReportDate.Before(logs[j].ReportDate) })
+	total := 0
+	best := logs[0].TypeCount
+	for _, log := range logs {
+		total += log.TypeCount
+		if log.TypeCount > best {
+			best = log.TypeCount
+		}
+	}
+	average := float64(total) / float64(len(logs))
+	latest := logs[len(logs)-1].TypeCount
+	change := latest - logs[0].TypeCount
+	response.BestCount = &best
+	response.AverageCount = &average
+	response.LatestCount = &latest
+	response.ChangeCount = &change
+	return response
+}
+
+func buildClassTrend(logs []models.StudentLog) []statisticsTrendPoint {
+	byDate := make(map[string][]models.StudentLog)
+	for _, log := range logs {
+		date := log.ReportDate.Format(reportDateLayout)
+		byDate[date] = append(byDate[date], log)
+	}
+	dates := make([]string, 0, len(byDate))
+	for date := range byDate {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	trend := make([]statisticsTrendPoint, 0, len(dates))
+	for _, date := range dates {
+		dayLogs := byDate[date]
+		total := 0
+		studentIDs := make(map[uint]struct{}, len(dayLogs))
+		for _, log := range dayLogs {
+			total += log.TypeCount
+			studentIDs[log.StudentInfoID] = struct{}{}
+		}
+		trend = append(trend, statisticsTrendPoint{Date: date, AverageCount: float64(total) / float64(len(dayLogs)), RecordCount: len(dayLogs), StudentCount: len(studentIDs)})
+	}
+	return trend
+}
+
+func buildStudentTrend(logs []models.StudentLog) []statisticsTrendPoint {
+	sort.Slice(logs, func(i, j int) bool { return logs[i].ReportDate.Before(logs[j].ReportDate) })
+	trend := make([]statisticsTrendPoint, 0, len(logs))
+	for _, log := range logs {
+		count := log.TypeCount
+		trend = append(trend, statisticsTrendPoint{Date: log.ReportDate.Format(reportDateLayout), AverageCount: float64(count), RecordCount: 1, StudentCount: 1, TypeCount: &count})
+	}
+	return trend
 }
 
 func buildSheet(classID uint, reportDate time.Time, jumpRopeTypeID uint) (recordSheetResponse, error) {

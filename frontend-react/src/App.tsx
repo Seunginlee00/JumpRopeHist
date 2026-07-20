@@ -7,6 +7,7 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
@@ -39,12 +40,14 @@ import {
   deleteStudent,
   downloadStudentTemplate,
   getClasses,
+  getClassStatistics,
 	getAttendanceSheet,
   getJumpRopeTypes,
   getMySchools,
   getSchoolLevelSettings,
   getSchools,
   getStudentRecordSheet,
+  getStudentStatistics,
   getStudents,
   login,
   register,
@@ -56,11 +59,12 @@ import {
 } from './lib/api'
 import {
   clearSession,
+  SESSION_EXPIRED_EVENT,
   getSession,
   saveSession,
   type AuthSession,
 } from './lib/session'
-import type { ClassRoom, SchoolInfo, Student } from './types'
+import type { ClassRoom, ClassStatistics, SchoolInfo, Student, StudentStatistics } from './types'
 import './App.css'
 
 type AuthMode = 'login' | 'register' | 'password'
@@ -75,17 +79,37 @@ function todayDate() {
   return `${today.getFullYear()}-${month}-${day}`
 }
 
+function daysAgoDate(days: number) {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 function App() {
   const [session, setSession] = useState<AuthSession | null>(() => getSession())
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setSession(null)
+      setSessionExpired(true)
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [])
 
   const handleLogin = (nextSession: AuthSession) => {
     saveSession(nextSession)
     setSession(nextSession)
+    setSessionExpired(false)
   }
 
   const handleLogout = () => {
     clearSession()
     setSession(null)
+    setSessionExpired(false)
   }
 
   return (
@@ -96,7 +120,7 @@ function App() {
           session ? (
             <Navigate to="/classes" replace />
           ) : (
-            <AuthPage onLogin={handleLogin} />
+            <AuthPage onLogin={handleLogin} sessionExpired={sessionExpired} />
           )
         }
       />
@@ -125,6 +149,7 @@ function App() {
         }
       />
       <Route path="/attendance" element={<ProtectedRoute session={session}><AttendanceChecklistWithBulk session={session!} onLogout={handleLogout} /></ProtectedRoute>} />
+      <Route path="/statistics" element={<ProtectedRoute session={session}><StatisticsPage session={session!} onLogout={handleLogout} /></ProtectedRoute>} />
       <Route
         path="/record-history"
         element={
@@ -151,11 +176,24 @@ function ProtectedRoute({
   return session ? children : <Navigate to="/login" replace />
 }
 
-function AuthPage({ onLogin }: { onLogin: (session: AuthSession) => void }) {
+function AuthPage({
+  onLogin,
+  sessionExpired,
+}: {
+  onLogin: (session: AuthSession) => void
+  sessionExpired: boolean
+}) {
   const [mode, setMode] = useState<AuthMode>('login')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [success, setSuccess] = useState(false)
+
+  useEffect(() => {
+    if (!sessionExpired) return
+    setMode('login')
+    setSuccess(false)
+    setMessage('세션이 만료되었습니다. 다시 로그인해주세요.')
+  }, [sessionExpired])
 
   const changeMode = (nextMode: AuthMode) => {
     setMode(nextMode)
@@ -563,9 +601,9 @@ function AppShell({
           <NavLink to="/records">
             <ClipboardList aria-hidden="true" /> 기록 관리
           </NavLink>
-          <span className="nav-disabled">
-            <BarChart3 aria-hidden="true" /> 통계 <small>준비 중</small>
-          </span>
+          <NavLink to="/statistics">
+            <BarChart3 aria-hidden="true" /> 통계
+          </NavLink>
           <NavLink to="/attendance">
             <Users aria-hidden="true" /> 출석 체크
           </NavLink>
@@ -1124,7 +1162,7 @@ function AttendanceChecklistWithBulk({ session, onLogout }: { session: AuthSessi
   useEffect(() => { if (!classId || !reportDate) return; setLoading(true); void getAttendanceSheet(classId, reportDate).then((sheet) => setRecords(sheet.records.map(({ studentInfoId, studentNo, name, isPresent }) => ({ studentInfoId, studentNo, name, isPresent })))).catch((err) => setError(messageFromError(err, '출석 정보를 불러오지 못했습니다.'))).finally(() => setLoading(false)) }, [classId, reportDate])
   const save = async () => { setSaving(true); try { await saveAttendance({ classId, reportDate, records: records.map((record) => ({ studentInfoId: record.studentInfoId, isPresent: record.isPresent })) }); setMessage('출석을 저장했습니다.') } catch (err) { setError(messageFromError(err, '출석 저장에 실패했습니다.')) } finally { setSaving(false) } }
   const setAll = (isPresent: boolean) => setRecords((current) => current.map((record) => ({ ...record, isPresent })))
-  return <AppShell session={session} onLogout={onLogout}><main className="page"><div className="page-heading"><div><p className="eyebrow">수업 출석</p><h1>출석 체크</h1><p>전체 처리 후 학생별로 다시 조정할 수 있습니다.</p></div></div><section className="record-panel"><div className="record-controls"><label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label><label className="field"><span>수업 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label></div>{error && <Feedback message={error} />}{message && <Feedback message={message} success />}{loading ? <LoadingState /> : <><div className="attendance-bulk-actions"><button className="secondary-button" onClick={() => setAll(true)} type="button">전체 출석</button><button className="secondary-button" onClick={() => setAll(false)} type="button">전체 결석</button></div><div className="attendance-check-list">{records.map((record) => <label className="attendance-check-row" key={record.studentInfoId}><input checked={record.isPresent} onChange={(event) => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, isPresent: event.target.checked } : item))} type="checkbox" /><span>{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span><strong>{record.isPresent ? '출석' : '결석'}</strong></label>)}</div><div className="record-save-bar"><span>체크하면 출석, 해제하면 결석으로 저장됩니다.</span><button className="primary-button" disabled={saving} onClick={() => void save()} type="button">{saving ? <Spinner /> : '출석 저장'}</button></div></>}</section></main></AppShell>
+  return <AppShell session={session} onLogout={onLogout}><main className="page"><div className="page-heading"><div><p className="eyebrow">수업 출석</p><h1>출석 체크</h1><p>전체 처리 후 학생별로 다시 조정할 수 있습니다.</p></div></div><section className="record-panel"><div className="record-controls"><label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label><label className="field"><span>수업 날짜</span><input onChange={(event) => setReportDate(event.target.value)} type="date" value={reportDate} /></label></div>{error && <Feedback message={error} />}{message && <Feedback message={message} success />}{loading ? <LoadingState /> : records.length === 0 ? <EmptyState description="이 반에 학생을 등록하면 출석을 체크할 수 있습니다." icon={<Users aria-hidden="true" />} title="출석할 학생이 없습니다" /> : <><div className="attendance-bulk-actions"><button className="secondary-button" onClick={() => setAll(true)} type="button">전체 출석</button><button className="secondary-button" onClick={() => setAll(false)} type="button">전체 결석</button></div><div className="attendance-check-list">{records.map((record) => <div className="attendance-check-row" key={record.studentInfoId}><span>{record.studentNo ? `${record.studentNo}번 ` : ''}{record.name}</span><div aria-label={`${record.name} 출석 상태`} className="attendance-status-toggle" role="group"><button aria-pressed={record.isPresent} className={record.isPresent ? 'active present' : ''} onClick={() => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, isPresent: true } : item))} type="button">출석</button><button aria-pressed={!record.isPresent} className={!record.isPresent ? 'active absent' : ''} onClick={() => setRecords((current) => current.map((item) => item.studentInfoId === record.studentInfoId ? { ...item, isPresent: false } : item))} type="button">결석</button></div></div>)}</div><div className="record-save-bar"><span>학생별 출석 또는 결석을 선택한 뒤 저장하세요.</span><button className="primary-button" disabled={saving} onClick={() => void save()} type="button">{saving ? <Spinner /> : '출석 저장'}</button></div></>}</section></main></AppShell>
 }
 
 function AttendanceChecklist({ session, onLogout }: { session: AuthSession; onLogout: () => void }) {
@@ -1177,6 +1215,128 @@ function AttendanceManagement({ session, onLogout }: { session: AuthSession; onL
 }
 
 void AttendanceManagement
+
+function StatisticsPage({
+  session,
+  onLogout,
+}: {
+  session: AuthSession
+  onLogout: () => void
+}) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const requestedClassId = Number(new URLSearchParams(location.search).get('classId'))
+  const [classes, setClasses] = useState<ClassRoom[]>([])
+  const [types, setTypes] = useState<Array<{ id: number; name: string }>>([])
+  const [classId, setClassId] = useState(requestedClassId || 0)
+  const [jumpRopeTypeId, setJumpRopeTypeId] = useState(0)
+  const [startDate, setStartDate] = useState(daysAgoDate(27))
+  const [endDate, setEndDate] = useState(todayDate)
+  const [view, setView] = useState<'class' | 'student'>('class')
+  const [selectedStudentId, setSelectedStudentId] = useState(0)
+  const [studentPickerOpen, setStudentPickerOpen] = useState(false)
+  const [classStatistics, setClassStatistics] = useState<ClassStatistics | null>(null)
+  const [studentStatistics, setStudentStatistics] = useState<StudentStatistics | null>(null)
+  const [loadingOptions, setLoadingOptions] = useState(true)
+  const [loadingStatistics, setLoadingStatistics] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    void Promise.all([getClasses(), getJumpRopeTypes()])
+      .then(([loadedClasses, loadedTypes]) => {
+        setClasses(loadedClasses)
+        setTypes(loadedTypes)
+        setClassId((current) => current || loadedClasses[0]?.id || 0)
+        setJumpRopeTypeId((current) => current || loadedTypes[0]?.id || 0)
+      })
+      .catch((loadError) => setError(messageFromError(loadError, '통계 조건을 불러오지 못했습니다.')))
+      .finally(() => setLoadingOptions(false))
+  }, [])
+
+  useEffect(() => {
+    if (!classId || !jumpRopeTypeId || !startDate || !endDate) return
+    setLoadingStatistics(true)
+    setError('')
+    void getClassStatistics({ classId, jumpRopeTypeId, startDate, endDate })
+      .then((data) => {
+        setClassStatistics(data)
+        setSelectedStudentId((current) => current || data.students[0]?.studentInfoId || 0)
+      })
+      .catch((loadError) => setError(messageFromError(loadError, '반 통계를 불러오지 못했습니다.')))
+      .finally(() => setLoadingStatistics(false))
+  }, [classId, jumpRopeTypeId, startDate, endDate])
+
+  useEffect(() => {
+    if (view !== 'student' || !classId || !jumpRopeTypeId || !selectedStudentId) return
+    setLoadingStatistics(true)
+    setError('')
+    void getStudentStatistics({ classId, studentInfoId: selectedStudentId, jumpRopeTypeId, startDate, endDate })
+      .then(setStudentStatistics)
+      .catch((loadError) => setError(messageFromError(loadError, '학생 통계를 불러오지 못했습니다.')))
+      .finally(() => setLoadingStatistics(false))
+  }, [view, classId, jumpRopeTypeId, selectedStudentId, startDate, endDate])
+
+  const selectedClass = classes.find((item) => item.id === classId)
+  const trend = view === 'student' ? studentStatistics?.trend ?? [] : classStatistics?.trend ?? []
+  const maxTrend = Math.max(...trend.map((point) => point.averageCount), 1)
+  const student = studentStatistics?.student
+
+  return (
+    <AppShell session={session} onLogout={onLogout}>
+      <main className="page">
+        <button className="back-button" onClick={() => navigate(classId ? `/classes/${classId}` : '/classes', { state: selectedClass ? { classRoom: selectedClass } : undefined })} type="button">
+          <ArrowLeft aria-hidden="true" /> 반 상세
+        </button>
+        <div className="page-heading">
+          <div><p className="eyebrow">수행 기록</p><h1>통계</h1><p>반 전체 흐름과 학생별 성장 기록을 기간별로 확인합니다.</p></div>
+        </div>
+        <section className="statistics-panel">
+          <div className="record-controls statistics-controls">
+            <label className="field"><span>반</span><select onChange={(event) => setClassId(Number(event.target.value))} value={classId}>{classes.map((item) => <option key={item.id} value={item.id}>{item.className}</option>)}</select></label>
+            <label className="field"><span>종목</span><select onChange={(event) => setJumpRopeTypeId(Number(event.target.value))} value={jumpRopeTypeId}>{types.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label className="field"><span>시작일</span><input max={endDate} onChange={(event) => setStartDate(event.target.value)} type="date" value={startDate} /></label>
+            <label className="field"><span>종료일</span><input min={startDate} onChange={(event) => setEndDate(event.target.value)} type="date" value={endDate} /></label>
+          </div>
+          <div className="statistics-tabs" role="tablist">
+            <button aria-selected={view === 'class'} className={view === 'class' ? 'active' : ''} onClick={() => setView('class')} role="tab" type="button"><Users aria-hidden="true" /> 반 전체</button>
+            <button aria-selected={view === 'student'} className={view === 'student' ? 'active' : ''} onClick={() => setView('student')} role="tab" type="button"><BarChart3 aria-hidden="true" /> 학생 개별</button>
+          </div>
+          {error && <Feedback message={error} />}
+          {loadingOptions || loadingStatistics ? <LoadingState /> : !classId ? <EmptyState description="반을 추가한 뒤 통계를 확인할 수 있습니다." icon={<Building2 aria-hidden="true" />} title="등록된 반이 없습니다" /> : !classStatistics?.totalStudents ? <EmptyState description="학생을 등록하고 기록을 입력하면 반과 학생별 통계가 표시됩니다." icon={<Users aria-hidden="true" />} title="등록된 학생이 없습니다" /> : view === 'class' ? (
+            <>
+              <div className="statistics-summary">
+                <StatisticCard label="반 평균" value={classStatistics.averageCount === undefined ? '-' : `${classStatistics.averageCount.toFixed(1)}회`} />
+                <StatisticCard label="최고 기록" value={classStatistics.highestCount === undefined ? '-' : `${classStatistics.highestCount}회`} />
+                <StatisticCard label="기록 학생" value={`${classStatistics.recordedStudents} / ${classStatistics.totalStudents}명`} />
+              </div>
+              <TrendChart points={trend} maxValue={maxTrend} title="반 평균 추이" valueLabel={(point) => `${point.averageCount.toFixed(1)}회`} />
+              <section className="statistics-students"><div><p className="eyebrow">학생 목록</p><h2>학생별 기록 요약</h2></div><div className="statistics-student-list">{classStatistics.students.map((item) => <button className="statistics-student-row" key={item.studentInfoId} onClick={() => { setSelectedStudentId(item.studentInfoId); setView('student') }} type="button"><span>{item.studentNo ? `${item.studentNo}번 ` : ''}{item.name}</span><strong>{item.latestCount === undefined ? '기록 없음' : `${item.latestCount}회`}</strong><small>{item.changeCount === undefined ? '' : `${item.changeCount >= 0 ? '+' : ''}${item.changeCount}회 변화`}</small></button>)}</div></section>
+            </>
+          ) : (
+            <>
+              <div className="student-statistics-select">
+                <span>학생</span>
+                <button aria-expanded={studentPickerOpen} className="student-picker-button" onClick={() => setStudentPickerOpen((open) => !open)} type="button">
+                  {classStatistics.students.find((item) => item.studentInfoId === selectedStudentId)?.name ?? '학생 선택'} <ChevronDown aria-hidden="true" />
+                </button>
+                {studentPickerOpen && <div className="student-picker-menu">{classStatistics.students.map((item) => <button className={item.studentInfoId === selectedStudentId ? 'selected' : ''} key={item.studentInfoId} onClick={() => { setSelectedStudentId(item.studentInfoId); setStudentPickerOpen(false) }} type="button">{item.studentNo ? `${item.studentNo}번 ` : ''}{item.name}</button>)}</div>}
+              </div>
+              {student && <><div className="statistics-summary"><StatisticCard label="최고 기록" value={student.bestCount === undefined ? '-' : `${student.bestCount}회`} /><StatisticCard label="평균 기록" value={student.averageCount === undefined ? '-' : `${student.averageCount.toFixed(1)}회`} /><StatisticCard label="첫 기록 대비" value={student.changeCount === undefined ? '-' : `${student.changeCount >= 0 ? '+' : ''}${student.changeCount}회`} /></div><TrendChart points={trend} maxValue={maxTrend} title={`${student.name} 학생의 기록 추이`} valueLabel={(point) => `${point.typeCount ?? point.averageCount}회`} /></>}
+            </>
+          )}
+        </section>
+      </main>
+    </AppShell>
+  )
+}
+
+function StatisticCard({ label, value }: { label: string; value: string }) {
+  return <div className="statistic-card"><span>{label}</span><strong>{value}</strong></div>
+}
+
+function TrendChart({ points, maxValue, title, valueLabel }: { points: Array<{ date: string; averageCount: number; typeCount?: number }>; maxValue: number; title: string; valueLabel: (point: { date: string; averageCount: number; typeCount?: number }) => string }) {
+  return <section className="trend-card"><div><p className="eyebrow">기간 변화</p><h2>{title}</h2></div>{points.length === 0 ? <p className="trend-empty">선택한 기간에 저장된 기록이 없습니다.</p> : <div className="trend-bars">{points.map((point) => <div className="trend-bar" key={point.date}><span>{valueLabel(point)}</span><i style={{ height: `${Math.max((point.averageCount / maxValue) * 100, 4)}%` }} /><small>{point.date.slice(5).replace('-', '.')}</small></div>)}</div>}</section>
+}
 
 function RecordHistory({
   session,
@@ -1542,6 +1702,11 @@ function ClassWorkspace({
               {displayedStudentCount}명
             </p>
           </div>
+        </div>
+        <div className="workspace-actions">
+          <button className="secondary-button" onClick={() => navigate(`/statistics?classId=${classRoom.id}`)} type="button">
+            <BarChart3 aria-hidden="true" /> 통계 보기
+          </button>
         </div>
         <section className="student-section">
           <div className="student-section-heading">

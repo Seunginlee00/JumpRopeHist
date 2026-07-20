@@ -2,16 +2,18 @@ import JSEncrypt from 'jsencrypt'
 import type {
   ApiResponse,
   ApiUser,
+  ClassStatistics,
   ClassRoom,
   JumpRopeType,
   RecordSheet,
   SchoolCandidate,
   SchoolInfo,
   Student,
+  StudentStatistics,
   StudentPage,
   User,
 } from '../types'
-import { clearSession, getSession, type AuthSession } from './session'
+import { expireSession, getSession, type AuthSession } from './session'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, '') ??
@@ -37,7 +39,10 @@ async function request<T>(
 
   if (authenticated) {
     const token = getSession()?.token
-    if (!token) throw new ApiError('로그인이 필요합니다.', 401)
+    if (!token) {
+      expireSession()
+      throw new ApiError('로그인이 필요합니다.', 401)
+    }
     headers.set('Authorization', `Bearer ${token}`)
   }
 
@@ -53,7 +58,7 @@ async function request<T>(
 
   const body = (await response.json().catch(() => null)) as ApiResponse<T> | null
   if (!response.ok || !body?.success) {
-    if (response.status === 401 && authenticated) clearSession()
+    if (response.status === 401 && authenticated) expireSession()
     throw new ApiError(
       body?.error || body?.message || '요청을 처리하지 못했습니다.',
       response.status,
@@ -65,7 +70,10 @@ async function request<T>(
 
 async function requestForm<T>(path: string, form: FormData): Promise<T> {
   const token = getSession()?.token
-  if (!token) throw new ApiError('로그인이 필요합니다.', 401)
+  if (!token) {
+    expireSession()
+    throw new ApiError('로그인이 필요합니다.', 401)
+  }
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -78,6 +86,7 @@ async function requestForm<T>(path: string, form: FormData): Promise<T> {
   }
   const body = (await response.json().catch(() => null)) as ApiResponse<T> | null
   if (!response.ok || !body?.success) {
+    if (response.status === 401) expireSession()
     throw new ApiError(body?.error || body?.message || '요청을 처리하지 못했습니다.', response.status)
   }
   return body.data as T
@@ -373,6 +382,104 @@ export async function getStudentRecordSheet(
     true,
   )
   return mapRecordSheet(data)
+}
+
+type RawStatisticsStudent = {
+  student_info_id: number
+  student_no?: number
+  name: string
+  best_count?: number
+  average_count?: number
+  latest_count?: number
+  change_count?: number
+  record_count: number
+}
+
+type RawStatisticsTrendPoint = {
+  date: string
+  average_count: number
+  record_count: number
+  student_count: number
+  type_count?: number
+}
+
+type RawClassStatistics = {
+  class_id: number
+  jump_rope_type_id: number
+  start_date: string
+  end_date: string
+  average_count?: number
+  highest_count?: number
+  recorded_students: number
+  total_students: number
+  trend: RawStatisticsTrendPoint[]
+  students: RawStatisticsStudent[]
+}
+
+type RawStudentStatistics = Omit<RawClassStatistics, 'students' | 'recorded_students' | 'total_students' | 'highest_count'> & {
+  student: RawStatisticsStudent
+}
+
+function mapStatisticsStudent(student: RawStatisticsStudent) {
+  return {
+    studentInfoId: student.student_info_id,
+    studentNo: student.student_no,
+    name: student.name,
+    bestCount: student.best_count,
+    averageCount: student.average_count,
+    latestCount: student.latest_count,
+    changeCount: student.change_count,
+    recordCount: student.record_count,
+  }
+}
+
+function mapTrendPoint(point: RawStatisticsTrendPoint) {
+  return {
+    date: point.date,
+    averageCount: point.average_count,
+    recordCount: point.record_count,
+    studentCount: point.student_count,
+    typeCount: point.type_count,
+  }
+}
+
+function statisticsQuery(input: { classId: number; jumpRopeTypeId: number; startDate: string; endDate: string }) {
+  return new URLSearchParams({
+    class_id: String(input.classId),
+    jump_rope_type_id: String(input.jumpRopeTypeId),
+    start_date: input.startDate,
+    end_date: input.endDate,
+  }).toString()
+}
+
+export async function getClassStatistics(input: { classId: number; jumpRopeTypeId: number; startDate: string; endDate: string }): Promise<ClassStatistics> {
+  const data = await request<RawClassStatistics>(`/api/v1/statistics/class?${statisticsQuery(input)}`, {}, true)
+  return {
+    classId: data.class_id,
+    jumpRopeTypeId: data.jump_rope_type_id,
+    startDate: data.start_date,
+    endDate: data.end_date,
+    averageCount: data.average_count,
+    highestCount: data.highest_count,
+    recordedStudents: data.recorded_students,
+    totalStudents: data.total_students,
+    trend: data.trend.map(mapTrendPoint),
+    students: data.students.map(mapStatisticsStudent),
+  }
+}
+
+export async function getStudentStatistics(input: { classId: number; studentInfoId: number; jumpRopeTypeId: number; startDate: string; endDate: string }): Promise<StudentStatistics> {
+  const query = new URLSearchParams(statisticsQuery(input))
+  query.set('student_info_id', String(input.studentInfoId))
+  const data = await request<RawStudentStatistics>(`/api/v1/statistics/student?${query}`, {}, true)
+  return {
+    classId: data.class_id,
+    jumpRopeTypeId: data.jump_rope_type_id,
+    startDate: data.start_date,
+    endDate: data.end_date,
+    student: mapStatisticsStudent(data.student),
+    trend: data.trend.map(mapTrendPoint),
+  }
 }
 
 export async function getAttendanceSheet(classId: number, reportDate: string): Promise<RecordSheet> {
