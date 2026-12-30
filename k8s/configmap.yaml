@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jumprope-config
+  namespace: jumprope
+data:
+  DB_HOST: "jumprope-postgres"
+  DB_PORT: "5432"
+  DB_NAME: "jumprope"
+  DB_SSLMODE: "disable"
+  SERVER_PORT: "8080"
+  GIN_MODE: "release"
+  DB_CONNECT_MAX_RETRIES: "20"
+  DB_CONNECT_RETRY_INTERVAL_SEC: "2"

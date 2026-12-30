@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jumprope-backend
+  namespace: jumprope
+  labels:
+    app: jumprope-backend
+spec:
+  # GitOps 자동 Sync 확인 시 이 값을 1 -> 2 로 바꿔 커밋/푸시해 보세요.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: jumprope-backend
+  template:
+    metadata:
+      labels:
+        app: jumprope-backend
+    spec:
+      containers:
+        - name: backend
+          # 로컬에서 빌드한 이미지를 사용합니다 (docker build -t jumprope-backend:v1 ./backend-go)
+          image: jumprope-backend:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: jumprope-config
+            - secretRef:
+                name: jumprope-secret
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
