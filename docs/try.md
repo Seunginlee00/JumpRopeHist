@@ -142,3 +142,4 @@ kubectl apply -f k8s/argocd/application.yaml
 5. **[핵심 테스트]** `k8s/deployment.yaml`에서 `replicas: 1` → `replicas: 2`로 바꾸고 `git commit` & `git push`
    - ArgoCD UI에서 `Refresh` 누르거나 최대 3분 기다리면 자동으로 Pod가 2개로 늘어납니다.
    - `kubectl get pods -n jumprope`로 `jumprope-backend` Pod 2개 확인!
+d
