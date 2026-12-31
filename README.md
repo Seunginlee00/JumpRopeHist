@@ -10,8 +10,6 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)
 ![Flutter](https://img.shields.io/badge/Flutter-3.11-02569B?logo=flutter&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?logo=docker&logoColor=white)
-![Terraform](https://img.shields.io/badge/Terraform-IaC-844FBA?logo=terraform&logoColor=white)
-![Kubernetes](https://img.shields.io/badge/Kubernetes-ArgoCD_GitOps-326CE5?logo=kubernetes&logoColor=white)
 
 ---
 
@@ -35,7 +33,7 @@
 | **학생 & 보호자 관리** | 학생 인적사항(`Students`)과 학기별 반 소속(`StudentInfo`) 분리 설계, 보호자 관계 관리, **XLSX/CSV 대량 업로드 및 템플릿 다운로드** |
 | **출석 & 줄넘기 기록** | 반·일자별 출석 체크 일괄 저장, 종목별(기본 5종 자동 시드 + 커스텀 종목) 기록 시트 조회 및 벌크 저장 |
 | **통계 & 추이 분석** | 기간·종목 기준 반 전체 통계(평균·최고 기록·참여 인원·일자별 추이) 및 학생 개별 성장 통계(최고·평균·최근 기록·변화량) |
-| **인프라 & DevOps** | Go 멀티스테이지 Docker 이미지, Terraform 기반 선언형 인프라(IaC), Kubernetes 매니페스트 및 ArgoCD GitOps 자동 동기화 구성 |
+| **컨테이너화 (Docker)** | Go 백엔드 멀티스테이지 Dockerfile 빌드 및 로컬 컨테이너 실행 구성 *(인프라 자동화 확장 예정)* |
 
 ---
 
@@ -66,7 +64,7 @@ flowchart LR
 | **Web Frontend** | React 19, TypeScript, Vite, React Router, `jsencrypt`, `lucide-react` |
 | **Mobile Frontend** | Flutter (Dart 3.11), Material 3, `http`, `encrypt` / `pointycastle`, `shared_preferences` |
 | **External API / Deploy** | NEIS 교육정보 개방포털 API, Vercel (Web Frontend) |
-| **Infra / DevOps** | Docker (Multi-Stage), Terraform (IaC), Kubernetes, ArgoCD (GitOps) |
+| **Container / Infra** | Docker (Multi-Stage) *(인프라 자동화 확장 예정)* |
 
 ---
 
@@ -98,14 +96,13 @@ JumpRopeHist/
 │   └── lib/
 │       ├── screens/          # 로그인, 회원가입, 비밀번호 변경, 학교/반 화면
 │       └── services/         # Go API 연동 서비스 레이어
-├── infra/terraform/          # Terraform IaC (Docker 네트워크·PostgreSQL·Go 백엔드)
-├── k8s/                      # Kubernetes 매니페스트 및 ArgoCD GitOps 설정
+├── infra/terraform/          # 인프라 자동화 확장 예정 (로컬 테스트 초안)
+├── k8s/                      # 인프라 자동화 확장 예정 (매니페스트 초안)
 └── docs/                     # 기술 문서
     ├── architecture.md       # 시스템 아키텍처 및 인증 흐름
     ├── data-model.md         # ERD 및 테이블 설계
     ├── api-contract.md       # REST API 명세
-    ├── run.md                # 로컬 실행 및 테스트 가이드
-    └── devops-local-guide.md # Terraform(IaC) + Kubernetes/ArgoCD(GitOps) 가이드
+    └── run.md                # 로컬 실행 및 테스트 가이드
 ```
 
 ---
@@ -152,4 +149,3 @@ flutter run -d chrome
 - [데이터 모델 (ERD & 스키마)](docs/data-model.md)
 - [REST API 명세](docs/api-contract.md)
 - [로컬 실행 및 검증 가이드](docs/run.md)
-- [IaC(Terraform) & GitOps(ArgoCD) 로컬 검증 가이드](docs/devops-local-guide.md)
