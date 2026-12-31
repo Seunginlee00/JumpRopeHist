@@ -1,95 +1,90 @@
-# 아키텍처
+# 시스템 아키텍처
 
-## 개요
+## 1. 전체 구조
 
-JumpRopeHist는 Flutter 프론트엔드와 Go 백엔드로 구성합니다.
-사용자는 앱 또는 웹 형태의 Flutter UI에서 학교, 반, 학생, 줄넘기 기록을 관리하고, Go API 서버가 인증과 데이터 저장을 담당합니다.
+JumpRopeHist는 **단일 Go REST API 서버**에 **React 반응형 웹(`frontend-react`)**과 **Flutter 모바일 앱(`frontend`)**이 함께 연동되는 구조입니다.
 
-```text
-Flutter App/Web
-  -> Go HTTP API
-  -> Service/Handler Layer
-  -> GORM Model Layer
-  -> PostgreSQL
+```mermaid
+flowchart LR
+    Web["React Web (Vite + TS)\nVercel 배포"] -->|HTTPS / REST API| API
+    App["Flutter App (Android / iOS)"] -->|HTTPS / REST API| API
+
+    subgraph Backend["Go Backend (Gin + GORM)"]
+        API["Routes & Middleware\n(CORS / JWT / RBAC)"]
+        API --> Auth["Auth Controller\n(RSA-2048 + bcrypt + JWT)"]
+        API --> Domain["Domain Controllers\n(School / Class / Student / Log / Stats)"]
+    end
+
+    Domain --> DB[("PostgreSQL")]
+    Domain -->|학교 정보 검색·적재| NEIS["NEIS 교육정보 개방포털 API"]
 ```
 
-## 구성요소
+## 2. 구성 요소별 역할
 
-| 구성요소 | 책임 | 위치 |
-|---|---|---|
-| Flutter frontend | 로그인, 학교/반/학생/기록/통계 화면 | `frontend/` |
-| Go backend | API, 인증, 권한, 데이터 처리 | `backend-go/` |
-| PostgreSQL | 사용자, 학교, 반, 학생, 기록 저장 | 외부 DB |
-| AI docs | 요구사항/설계/계약/진행상태 문서 | `docs/` |
+| 구성 요소 | 위치 | 기술 스택 | 주요 역할 |
+|---|---|---|---|
+| **Backend API** | `backend-go/` | Go 1.25, Gin, GORM, PostgreSQL | 인증/인가, 학교·반·학생·출석·기록·통계 REST API, 엑셀 대량 처리, NEIS 연동 |
+| **Web Frontend** | `frontend-react/` | React 19, TypeScript, Vite, React Router | 강사용 반응형 웹 대시보드, 출석 체크, 기록 시트, 기간별 통계 시각화 (Vercel 배포) |
+| **Mobile Frontend** | `frontend/` | Flutter (Dart), Material 3 | 모바일 환경 로그인, 학교·반 관리 클라이언트 |
+| **Database** | PostgreSQL | GORM AutoMigrate | 사용자, 학교, 반, 학생, 보호자, 종목, 출석, 기록 데이터 저장 |
 
-## 백엔드 현재 구조
+## 3. 인증 및 보안 흐름 (RSA + bcrypt + JWT)
 
-현재 Go 백엔드는 아래 구조로 정리되어 있습니다.
+비밀번호가 네트워크 구간에서 평문으로 노출되지 않도록 전송 암호화(RSA)와 저장 해싱(bcrypt), 세션 인증(JWT)을 분리해 구성했습니다.
+
+```mermaid
+sequenceDiagram
+    participant Client as Client (React / Flutter)
+    participant Server as Go API Server
+    participant DB as PostgreSQL
+
+    Note over Server: 서버 시작 시 메모리에 2048-bit RSA 키쌍 생성
+
+    Client->>Server: GET /api/auth/public-key
+    Server-->>Client: RSA 공개키 (PEM)
+
+    Note over Client: 사용자 비밀번호를 RSA 공개키로 암호화 (Base64)
+
+    Client->>Server: POST /api/auth/login (loginId, encryptedPassword)
+    Note over Server: RSA 개인키로 복호화
+    Server->>DB: login_id 기준 사용자 조회
+    DB-->>Server: 사용자 정보 (bcrypt 해시 포함)
+    Note over Server: bcrypt.CompareHashAndPassword 검증
+    Server-->>Client: JWT Access Token + User 정보
+
+    Client->>Server: GET /api/v1/... (Authorization: Bearer <JWT>)
+    Note over Server: AuthRequired / AdminRequired 미들웨어 검증
+    Server-->>Client: 보호 리소스 응답
+```
+
+### 보안 설계 포인트
+- **전송 구간 보호**: 클라이언트는 매 로그인·회원가입·비밀번호 변경 요청 시 서버 공개키로 비밀번호를 암호화하여 전송합니다.
+- **메모리 기반 RSA 키 관리**: 개인키는 파일이나 DB에 저장하지 않고 서버 시작 시 메모리에만 생성합니다.
+- **단방향 해시 저장**: 비밀번호는 `bcrypt` 해시로만 DB에 저장됩니다.
+- **역할 기반 접근 제어(RBAC)**: JWT 미들웨어(`AuthRequired`)와 관리자 미들웨어(`AdminRequired`)로 `ADMIN` / `TEACHER` / `USER` 권한을 분리합니다.
+
+## 4. 백엔드 패키지 구조
+
+도메인 단위로 컨트롤러와 DTO를 분리하고, 공통 설정·모델·미들웨어·유틸리티를 독립 패키지로 구성했습니다.
 
 ```text
 backend-go/
-  main.go
-  config/
-  handlers/
-  middleware/
-  models/
-  routes/
-  utils/
+├── main.go                 # 서버 진입점, AutoMigrate, 기본 종목 시드, CORS 설정
+├── config/                 # PostgreSQL 연결 설정
+├── middleware/             # JWT 인증 및 관리자 권한 검증 미들웨어
+├── models/                 # GORM 도메인 모델 (12개 테이블)
+├── routes/                 # API 라우트 등록
+├── utils/                  # 공통 응답 포맷, JWT, RSA 암복호화
+├── auth/                   # 인증(회원가입, 로그인, 공개키, 비밀번호 변경)
+├── school/                 # 학교 관리, 내 학교, 학교급 설정, NEIS 연동
+├── class/                  # 반 CRUD 및 자동 반 이름 생성
+├── student/                # 학생·보호자 CRUD, 엑셀/CSV 대량 등록, 양식 다운로드
+├── jump_rope_type/         # 줄넘기 종목 CRUD
+└── student_log/            # 출석부, 일자·종목별 기록 시트, 반/학생 통계 집계
 ```
 
-주요 책임:
+## 5. 주요 설계 결정
 
-- `handlers/auth.go`: 로그인/회원가입
-- `handlers/admin.go`: 관리자 기능
-- `handlers/user.go`: 사용자 기능
-- `middleware/auth.go`: JWT 인증과 권한 확인
-- `models/`: GORM 모델
-- `routes/routes.go`: 라우팅
-
-## 인증 흐름
-
-```text
-사용자 로그인 요청
-  -> Go 서버가 사용자 조회
-  -> bcrypt 비밀번호 검증
-  -> JWT 발급
-  -> Flutter가 토큰 저장
-  -> 보호 API 요청 시 Authorization 헤더 전송
-```
-
-기존 문서에는 RSA 공개키 기반 비밀번호 전송 보호 흐름도 정리되어 있습니다.
-해당 흐름을 유지하거나 변경할 경우 프론트/백엔드 동시 영향이 있으므로 별도 승인 후 진행해야 합니다.
-
-## 도메인 흐름
-
-```text
-User
-  -> School
-  -> Class/Lesson
-  -> Student
-  -> StudentInfo
-  -> StudentLog
-  -> Statistics/Report
-```
-
-현재 DB 문서 기준으로는 `Lessons`가 사용자와 학교를 연결하고, `StudentInfo`가 학생의 연도/학기/학년/반 정보를 담당합니다.
-프론트 문서에는 `/api/v1/classes` 흐름이 있으므로 백엔드 모델명과 API 용어를 맞추는 작업이 필요합니다.
-
-## 주요 결정
-
-| 결정 | 이유 | 상태 |
-|---|---|---|
-| Flutter + Go 사용 | 앱 중심 UI와 가벼운 API 서버 구성 | 확정 |
-| 학교/반 구조 지원 | 사용자가 여러 학교, 학교별 여러 반을 담당해야 함 | 확정 |
-| 통계 수치 정확성 우선 | 결과통지서 수치 신뢰성이 핵심 가치 | 확정 |
-| 외부 학교 검색 API는 후순위 | 현재는 수동 입력으로 먼저 기능 완성 | 확정 |
-| 학교 소유 정책 | 공용/사용자별 소유 여부가 API와 권한에 영향 | 확인 필요 |
-
-## 위험 요소
-
-| 위험 | 영향 | 대응 |
-|---|---|---|
-| `Class`와 `Lesson` 용어 혼재 | 프론트/백엔드 계약 혼란 | API 계약 문서에서 기준 용어 확정 |
-| 실제 FK 없음 | 참조 무결성 오류 가능 | 애플리케이션 레벨 검증 강화 |
-| 결과통지서 산식 미정 | 통계 기능 재작업 가능 | 통계 산식 문서화 후 구현 |
-| 학교 삭제 | 반/학생/기록 손상 가능 | 초기에는 삭제 기능 비노출 권장 |
+- **학생 개인정보와 학기별 소속 분리**: 학년·반이 바뀌어도 학생의 고유 정보와 과거 기록 이력이 유지되도록 `Students`(인적사항)와 `StudentInfo`(학기·반별 소속)를 분리했습니다.
+- **논리적 외래키 정책**: DB 레벨 `FOREIGN KEY` 제약 대신 인덱스된 ID 컬럼과 애플리케이션 트랜잭션 검증으로 유연한 삭제와 이력 관리를 지원합니다.
+- **통계 집계 기준 명확화**: 반·학생 통계는 선택한 기간(`start_date`~`end_date`)과 종목(`jump_rope_type_id`) 기준으로 실제 기록(`student_logs`)이 존재하는 데이터만 집계하여, 결석이나 미입력 학생이 평균을 왜곡하지 않도록 설계했습니다.

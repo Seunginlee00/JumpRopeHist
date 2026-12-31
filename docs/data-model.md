@@ -1,134 +1,156 @@
-# 데이터 모델
+# 데이터 모델 (ERD & 스키마)
 
-이 문서는 현재 `backend-go/DB_SCHEMA.md`를 기준으로 프로젝트 도메인 모델을 정리한 정본입니다.
+JumpRopeHist는 PostgreSQL과 GORM(`AutoMigrate`)을 사용합니다. 모든 테이블은 `IDX`(PK)와 공통 타임스탬프(`CreatedAt`, `UpdatedAt`)를 포함하며, 참조 무결성은 애플리케이션 트랜잭션과 소유권 검증 로직으로 관리하는 **논리적 외래키(Logical FK)** 정책을 따릅니다.
 
-## 엔티티
+## 전체 ERD
 
-| 엔티티 | 목적 | 현재 기준 |
-|---|---|---|
-| Users | 관리자/강사/사용자 계정 | `backend-go` GORM 모델 |
-| Schools | 학교 정보 | 학교명, 주소 |
-| Lessons | 사용자와 학교를 연결하는 수업/반 성격의 단위 | 현재 DB 문서 기준 |
-| Parents | 보호자 정보 | 학생과 연결 |
-| Students | 학생 기본 정보 | 이름, 보호자 |
-| StudentInfo | 학생의 연도/학기/학년/반/번호 정보 | 학기별 상세 |
-| JumpRopeType | 줄넘기 종목 | 예: 2단뛰기, 3단뛰기 |
-| StudentLog | 학생별 줄넘기 기록 | 날짜, 종목, 횟수 |
+```mermaid
+erDiagram
+    Users {
+        uint idx PK
+        varchar user_role "ADMIN | TEACHER | USER"
+        varchar login_id UK
+        varchar name
+        varchar password "bcrypt hash"
+        varchar email
+        varchar school_levels "표시 학교급 설정"
+        datetime last_login_at
+    }
 
-## 관계
+    Schools {
+        uint idx PK
+        varchar name
+        varchar address
+        varchar external_provider "NEIS"
+        varchar external_school_code
+        varchar external_office_code
+        varchar school_level "초/중/고"
+        varchar office_name
+    }
 
-```text
-Users -> Lessons
-Schools -> Lessons
+    UserSchools {
+        uint idx PK
+        uint user_id FK
+        uint school_id FK
+    }
 
-Parents -> Students -> StudentInfo -> StudentLog
-JumpRopeType -> StudentLog
+    Classes {
+        uint idx PK
+        uint user_id FK
+        uint school_id FK
+        varchar class_name
+        int grade
+        varchar year
+        varchar semester
+    }
+
+    Students {
+        uint idx PK
+        varchar name
+        uint parent_id FK "nullable"
+        varchar gender
+        varchar student_phone
+    }
+
+    Parents {
+        uint idx PK
+        varchar parent_name
+        varchar parent_phone
+    }
+
+    StudentParents {
+        uint idx PK
+        uint student_id FK
+        uint parent_id FK
+        varchar relationship
+        boolean is_primary
+    }
+
+    StudentInfo {
+        uint idx PK
+        uint student_id FK
+        uint class_id FK "nullable"
+        int enrollment_order
+        varchar year
+        varchar semester
+        int grade
+        int class
+        int student_no "nullable"
+    }
+
+    JumpRopeType {
+        uint idx PK
+        varchar type_name
+        text type_description
+        uint created_by
+    }
+
+    StudentLog {
+        uint idx PK
+        datetime report_date
+        uint jump_rope_type_id FK
+        uint student_info_id FK
+        int type_count
+    }
+
+    StudentAttendance {
+        uint idx PK
+        uint class_id FK
+        uint student_info_id FK
+        datetime report_date
+        boolean is_present
+    }
+
+    Lessons {
+        uint idx PK
+        uint user_id FK
+        uint school_id FK
+        int day_of_week
+        datetime start_time
+        datetime end_time
+        varchar lesson_name
+        boolean is_active
+    }
+
+    Users ||--o{ UserSchools : "담당 학교 선택"
+    Schools ||--o{ UserSchools : "소속"
+    Users ||--o{ Classes : "반 생성"
+    Schools ||--o{ Classes : "소속 반"
+    Users ||--o{ Lessons : "수업 담당"
+    Schools ||--o{ Lessons : "수업 장소"
+    Classes ||--o{ StudentInfo : "학기별 소속 학생"
+    Students ||--o{ StudentInfo : "소속 이력"
+    Students ||--o{ StudentParents : "보호자 연결"
+    Parents ||--o{ StudentParents : "자녀 연결"
+    StudentInfo ||--o{ StudentLog : "줄넘기 기록"
+    JumpRopeType ||--o{ StudentLog : "기록 종목"
+    Classes ||--o{ StudentAttendance : "출석 대상 반"
+    StudentInfo ||--o{ StudentAttendance : "일자별 출석"
 ```
 
-## 테이블 상세
+## 핵심 테이블 요약
 
-### Users
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| UserRole | varchar(20) | 예 | ADMIN / TEACHER / USER |
-| LoginID | varchar | 예 | 로그인 ID, unique |
-| Name | varchar | 예 | 이름 |
-| Password | varchar | 예 | bcrypt 해시 |
-| Email | varchar | 아니오 | 이메일 |
-| LastLoginAt | datetime | 아니오 | 마지막 로그인 |
-
-### Schools
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| Name | varchar | 예 | 학교명 |
-| Address | varchar | 아니오 | 주소 |
-
-### Lessons
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| UserID | uint | 예 | Users.IDX 논리적 FK |
-| SchoolID | uint | 예 | Schools.IDX 논리적 FK |
-| DayOfWeek | int | 예 | 0=일, 1=월, ..., 6=토 |
-| StartTime | datetime | 예 | 수업 시작 |
-| EndTime | datetime | 예 | 수업 종료 |
-| LessonName | varchar | 예 | 수업명 |
-| IsActive | boolean | 예 | 활성 여부 |
-
-### Parents
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| ParentName | varchar | 예 | 보호자 이름 |
-| ParentPhone | varchar | 예 | 전화번호 |
-
-### Students
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| Name | varchar | 예 | 학생 이름 |
-| ParentID | uint | 아니오 | Parents.IDX 논리적 FK |
-
-### StudentInfo
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| StudentID | uint | 예 | Students.IDX 논리적 FK |
-| EnrollmentOrder | int | 예 | 등록 순서 |
-| Year | varchar | 예 | 연도 |
-| Semester | varchar | 예 | 학기 |
-| Grade | int | 예 | 학년 |
-| Class | int | 예 | 반 |
-| StudentNo | int | 아니오 | 번호 |
-
-### JumpRopeType
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| TypeName | varchar | 예 | 종목명 |
-| TypeDescription | text | 아니오 | 설명 |
-
-### StudentLog
-
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| IDX | uint | 예 | PK |
-| ReportDate | datetime | 예 | 기록일 |
-| JumpRopeTypeID | uint | 예 | JumpRopeType.IDX 논리적 FK |
-| StudentInfoID | uint | 예 | StudentInfo.IDX 논리적 FK |
-| TypeCount | int | 예 | 횟수 |
-
-## 공통 필드
-
-모든 테이블은 GORM 기준으로 아래 필드를 가집니다.
-
-| 필드 | 타입 | 설명 |
+| 테이블 | 모델 파일 | 역할 및 특징 |
 |---|---|---|
-| CreatedAt | datetime | 생성일 |
-| UpdatedAt | datetime | 수정일 |
+| `users` | `models/users.go` | 강사·관리자 계정, 역할(`ADMIN`/`TEACHER`/`USER`), 개인별 표시 학교급(`school_levels`) |
+| `schools` | `models/schools.go` | NEIS 공공데이터 기반 공용 학교 카탈로그(학교코드, 교육청, 학교급, 주소 등) |
+| `user_schools` | `models/user_schools.go` | 강사와 담당 학교의 N:M 매핑 (`user_id`, `school_id` 복합 유니크 인덱스) |
+| `classes` | `models/classes.go` | 강사가 학교별로 운영하는 반 정보(연도, 학기, 학년, 반 이름) |
+| `students` | `models/students.go` | 학기·반 변경과 무관하게 유지되는 학생 고유 인적사항(이름, 성별, 연락처) |
+| `student_infos` | `models/student_info.go` | 학생의 특정 학기·반 소속 스냅샷(`class_id`, 학년, 학기, 출석번호) |
+| `parents` | `models/parents.go` | 보호자 이름 및 연락처 |
+| `student_parents` | `models/student_parents.go` | 학생-보호자 다대다 매핑(관계, 대표 보호자 여부) |
+| `jump_rope_types` | `models/jump_rope_type.go` | 줄넘기 종목 마스터(서버 시작 시 기본 5개 종목 자동 시드) |
+| `student_logs` | `models/student_log.go` | 학생별·일자별·종목별 줄넘기 횟수 기록 |
+| `student_attendances` | `models/student_attendance.go` | 반별·일자별 학생 출석 여부 |
+| `lessons` | `models/lessons.go` | 요일/시간 기반 수업 스케줄 확장을 위한 테이블 |
 
-## FK 정책
+## 기본 시드 데이터
 
-현재 기준은 DB 레벨 실제 FOREIGN KEY를 만들지 않고 논리적 FK만 사용합니다.
+서버 시작 시 `jump_rope_types` 테이블에 아래 5개 기본 종목이 없으면 자동 등록됩니다.
 
-- FK 컬럼은 존재합니다.
-- DB CASCADE 삭제는 사용하지 않습니다.
-- 참조 무결성은 애플리케이션 레벨에서 관리합니다.
-
-이 정책은 삭제가 자유로운 대신 잘못된 참조가 생길 수 있습니다.
-따라서 생성/수정/삭제 API에서 존재 여부와 연결 데이터를 검증해야 합니다.
-
-## 확인 필요
-
-- 프론트에서 말하는 `Class`와 DB의 `Lessons`를 같은 개념으로 볼지 결정해야 합니다.
-- 학교가 사용자별 소유인지 전체 공용인지 결정해야 합니다.
-- 결과통지서 산식을 저장할 별도 테이블이 필요한지 검토해야 합니다.
+- 이단뛰기
+- 번갈아 뛰기
+- 오래 뛰기
+- 한발 뛰기
+- 앞뒤 뛰기
